@@ -1,13 +1,12 @@
 export { WorkflowCanvas } from './WorkflowCanvas';
 export type { WorkflowCanvasProps, NodeChatMessage, NodeEditorData } from './WorkflowCanvas';
 export { default as NodeEditor } from './NodeEditor';
-export { default as NodeAttachments, ChatPanel, AIChatPanel } from './NodeAttachments';
+export { default as NodeAttachments, AIChatPanel } from './NodeAttachments';
 export type {
   NodeAttachmentProps,
   NodeAttachmentsProps,
   AIChatPanelProps,
 } from './NodeAttachments';
-export { default as ConnectionOverlay } from './ConnectionOverlay';
 export {
   default as AIInputBox,
   AIInputBox as NamedAIInputBox,
@@ -19,3 +18,9 @@ export type {
   AIInputPayload,
   AIInputBoxProps,
 } from './AIInputBox';
+export { setEdgeColors, getEdgeColors, DEFAULT_EDGE_COLORS } from './FloatingEdge';
+export type { EdgeColors } from './FloatingEdge';
+export { renderThumbnailToDataUrl, THUMB_WIDTH, THUMB_HEIGHT } from './ThumbnailGenerator';
+export type { ThumbnailGeneratorProps } from './ThumbnailGenerator';
+export { collectUpstreamContext, contextToPrompt, EMPTY_UPSTREAM_CONTEXT } from './upstream-context';
+export type { UpstreamContext } from './upstream-context';

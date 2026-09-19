@@ -1,8 +1,34 @@
-import { useEffect, useRef, useState } from 'react';
-import { useStoreApi, Panel } from 'reactflow';
-import { Send, Plus } from 'lucide-react';
+import { useEffect, useRef, useState, memo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { useStoreApi } from '@xyflow/react';
+import { Send, ChevronDown, ChevronRight, X, Settings, Square, Loader2 } from 'lucide-react';
 import type { NodeChatMessage } from './WorkflowCanvas';
-import AIInputBox, { type AIInputPayload, type MentionSuggestion } from './AIInputBox';
+import { AIInputPayload } from './AIInputBox';
+import AssetPicker from './AssetPicker';
+import type { Asset } from './asset-types';
+import {
+  llm,
+  getProviderConfigs,
+  getProviderApiKey,
+  setProviderApiKey,
+  setProviderKeyTtl,
+  getProviderKeyStatus,
+  type KeyStatus,
+  type ProviderDefinition,
+  type ActiveModel,
+  type ModelCapability,
+  getNodeCapabilities,
+} from '@tongqu/ai-core';
+
+/* 临时 mock — 后续由外部注入 */
+const MOCK_ASSETS: Asset[] = [
+  { id: 'pa-1', name: '深圳北站路网.png', type: 'image', size: 1_842_000, thumbnailUrl: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=200&h=125&fit=crop', url: '', createdAt: new Date(), tags: ['路网'] },
+  { id: 'pa-2', name: '车流视频.mp4', type: 'video', size: 48_200_000, thumbnailUrl: 'https://images.unsplash.com/photo-1494515843206-f3117d3f51b7?w=200&h=125&fit=crop', url: '', createdAt: new Date(), tags: ['车流'] },
+  { id: 'pa-3', name: '交通量统计.xlsx', type: 'dataset', size: 856_000, url: '', createdAt: new Date(), tags: ['统计'] },
+  { id: 'pa-4', name: '可行性报告.pdf', type: 'document', size: 3_240_000, url: '', createdAt: new Date(), tags: ['报告'] },
+  { id: 'pa-5', name: '东莞大道断面.jpg', type: 'image', size: 2_180_000, thumbnailUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af2176?w=200&h=125&fit=crop', url: '', createdAt: new Date(), tags: ['断面'] },
+  { id: 'pa-6', name: '信号配时.png', type: 'image', size: 920_000, thumbnailUrl: 'https://images.unsplash.com/photo-1486325212027-8081e485255e?w=200&h=125&fit=crop', url: '', createdAt: new Date(), tags: ['信号'] },
+];
 
 export interface NodeAttachmentProps {
   nodeId: string;
@@ -12,198 +38,475 @@ export interface NodeAttachmentsProps {
   activeNodeId: string | null;
   dragging?: boolean;
   children?: React.ReactNode;
+  childrenAbove?: React.ReactNode;
   className?: string;
 }
 
 /**
- * 节点吸附系统 — 只计算一次位置，不跟踪拖动。
- * 拖动时由父组件控制 dragging 位 → 隐藏。
+ * 节点吸附系统 — 用 portal 渲染到 body，屏幕坐标定位，不受画布 transform 影响。
+ * 每帧读取节点屏幕位置，输入框大小恒定（不缩放），位置跟随节点下方居中。
  */
 export default function NodeAttachments({
   activeNodeId,
   dragging,
   children,
+  childrenAbove,
   className = '',
 }: NodeAttachmentsProps) {
   const storeApi = useStoreApi();
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    // 订阅 viewport 变化（pan / zoom），实时重算位置
     if (!activeNodeId) {
+      setVisible(false);
       setPos(null);
       return;
     }
 
+    let running = true;
     let raf = 0;
-    const compute = () => {
-      raf = 0;
+
+    const tick = () => {
+      if (!running) return;
       const s: any = storeApi.getState();
-      const allNodes: any[] = s.getNodes?.() ?? [];
-      const node = allNodes.find((n: any) => n.id === activeNodeId);
-      if (!node) return;
-      const p = node.position ?? { x: 0, y: 0 };
-      const measured = node.measured ?? {};
-      const w = measured.width ?? 180;
-      const h = measured.height ?? 180;
-      const [tx, ty, zoom] = s.transform as [number, number, number];
-      setPos({
-        x: (p.x + w / 2) * zoom + tx,
-        y: (p.y + h) * zoom + ty + 12,
-      });
+      const el = document.querySelector(`[data-id="${activeNodeId}"]`);
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.bottom + 24;
+        setPos({ x: cx, y: cy });
+        if (!visible) setVisible(true);
+      }
+      raf = requestAnimationFrame(tick);
     };
 
-    const schedule = () => {
-      if (!raf) raf = requestAnimationFrame(compute);
-    };
+    raf = requestAnimationFrame(tick);
 
-    compute(); // 首次
-    const unsub = storeApi.subscribe(schedule);
     return () => {
+      running = false;
       cancelAnimationFrame(raf);
-      unsub();
     };
-  }, [activeNodeId, dragging, storeApi]);
+  }, [activeNodeId, storeApi, visible]);
 
-  if (!activeNodeId || !pos || dragging) return null;
+  const [abovePos, setAbovePos] = useState<{ x: number; y: number } | null>(null);
+
+  // 计算上方内容的位置（节点顶部上方）
+  useEffect(() => {
+    if (!activeNodeId || !childrenAbove) return;
+    let running = true;
+    let raf = 0;
+    const tick = () => {
+      if (!running) return;
+      const el = document.querySelector(`[data-id="${activeNodeId}"]`);
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        setAbovePos({ x: rect.left + rect.width / 2, y: rect.top - 12 });
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { running = false; cancelAnimationFrame(raf); };
+  }, [activeNodeId, childrenAbove]);
+
+  if (!activeNodeId || !pos) return null;
 
   return (
-    <Panel position="top-left" className="!m-0 !p-0 pointer-events-none">
-      <div
-        className={className}
-        style={{
-          position: 'absolute',
-          left: `${pos.x}px`,
-          top: `${pos.y}px`,
-          transform: 'translate(-50%, 0)',
-          zIndex: 100,
-          pointerEvents: 'none',
-        }}
-      >
-        <div key={activeNodeId} className="node-attachment-anim node-attachment-visible pointer-events-auto">
-          {children}
-        </div>
-      </div>
-    </Panel>
+    <>
+      {childrenAbove && abovePos && createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            left: abovePos.x,
+            top: abovePos.y,
+            transform: 'translate(-50%, -100%)',
+            zIndex: 100,
+            pointerEvents: dragging ? 'none' : 'auto',
+            display: dragging ? 'none' : undefined,
+            visibility: visible ? 'visible' : 'hidden',
+          }}
+        >
+          <AttachmentContent key={`${activeNodeId}-above`}>{childrenAbove}</AttachmentContent>
+        </div>,
+        document.body,
+      )}
+      {createPortal(
+        <div
+          ref={wrapperRef}
+          className={className}
+          style={{
+            position: 'fixed',
+            left: pos.x,
+            top: pos.y,
+            transform: 'translate(-50%, 0)',
+            zIndex: 100,
+            pointerEvents: dragging ? 'none' : 'auto',
+            display: dragging ? 'none' : undefined,
+            visibility: visible ? 'visible' : 'hidden',
+          }}
+        >
+          <AttachmentContent key={activeNodeId}>{children}</AttachmentContent>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 
-/* ===== ChatPanel ===== */
-
-interface ChatPanelProps {
-  content: string;
-  messages: NodeChatMessage[];
-  draft: string;
-  pending: boolean;
-  onContentChange: (content: string) => void;
-  onDraftChange: (text: string) => void;
-  onSend: () => void;
-}
-
-export function ChatPanel({
-  content,
-  messages,
-  draft,
-  pending,
-  onContentChange,
-  onDraftChange,
-  onSend,
-}: ChatPanelProps) {
-  const listRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    listRef.current?.scrollTo({
-      top: listRef.current.scrollHeight,
-      behavior: 'auto',
-    });
-  }, [messages.length, pending]);
-
+/** 记忆化的附件内容 — 只在 activeNodeId 变化时重挂载 */
+const AttachmentContent = memo(function AttachmentContent({ children }: { children: React.ReactNode }) {
   return (
-    <div className="w-[480px] rounded-xl bg-card text-card-foreground shadow-elevation-3 overflow-hidden border border-border">
-      <div className="flex items-start gap-2 px-4 py-3 border-b border-border bg-secondary/40">
-        <Plus className="w-4 h-4 text-muted-foreground shrink-0 mt-1" />
-        <textarea
-          value={content}
-          onChange={(e) => onContentChange(e.target.value)}
-          placeholder="描述任何你想要生成的内容"
-          rows={2}
-          className="flex-1 text-body text-foreground bg-transparent outline-none resize-none placeholder:text-muted-foreground/60 leading-relaxed max-h-24"
-        />
-      </div>
-      <div
-        ref={listRef}
-        className="max-h-64 overflow-y-auto px-4 py-3 flex flex-col gap-3 scroll-smooth"
-      >
-        {messages.length === 0 && !pending && (
-          <p className="text-body text-muted-foreground/60 text-center py-4">描述内容后按 Enter 发送，与 AI 对话</p>
-        )}
-        {messages.map((m) => (
-          <div key={m.id} className={`flex flex-col gap-1 text-body ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
-            <span className="text-micro uppercase tracking-wider text-muted-foreground/50">{m.role === 'user' ? '你' : 'AI'}</span>
-            <div className={`rounded-lg px-3 py-2 max-w-[95%] whitespace-pre-wrap leading-relaxed ${m.role === 'user' ? 'bg-primary/15 text-foreground' : 'bg-secondary text-secondary-foreground'}`}>{m.content}</div>
-          </div>
-        ))}
-        {pending && (
-          <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
-            <span className="inline-block w-1 h-1 rounded-full bg-muted-foreground animate-pulse" />
-            <span>AI 思考中...</span>
-          </div>
-        )}
-      </div>
-      <div className="flex items-center gap-1.5 px-2 py-2 border-t border-border">
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => onDraftChange(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onSend(); } }}
-          placeholder="向 AI 提问..."
-          className="flex-1 h-7 px-2 text-[11px] bg-background text-foreground rounded outline-none border border-border/70 focus:border-primary transition-colors"
-        />
-        <button type="button" onClick={onSend} disabled={!draft.trim() || pending} className="shrink-0 w-7 h-7 flex items-center justify-center bg-primary text-primary-foreground rounded hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-          <Send className="w-3 h-3" />
-        </button>
-      </div>
-      <div className="flex items-center justify-between px-3 py-1.5 border-t border-border/40 text-[10px] text-muted-foreground/70">
-        <span>◆ Claude Sonnet</span>
-        <div className="flex items-center gap-2"><span title="语音">🎤</span><span title="深度">1×</span><span>⌘1</span></div>
-      </div>
-      <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 bg-card border-l border-t border-border" aria-hidden />
+    <div className="node-attachment-anim node-attachment-visible pointer-events-auto">
+      {children}
     </div>
   );
+});
+
+/* ===== API Key 会话时长选项 ===== */
+const TTL_OPTIONS = [
+  { label: '半小时', value: 0.5 },
+  { label: '2小时', value: 2 },
+  { label: '12小时', value: 12 },
+  { label: '1天', value: 24 },
+  { label: '7天', value: 24 * 7 },
+  { label: '30天', value: 24 * 30 },
+  { label: '从不', value: 0 },
+];
+
+/* ===== API Key 设置弹框 ===== */
+
+interface ApiKeyModalProps {
+  provider: ProviderDefinition;
+  onClose: () => void;
+  onSaved: () => void;
 }
 
-/* ===== AIChatPanel（AIInputBox 版） ===== */
+function ApiKeyModal({ provider, onClose, onSaved }: ApiKeyModalProps) {
+  const [key, setKey] = useState(getProviderApiKey(provider.id));
+  const [ttl, setTtl] = useState(2); // 默认 2 小时
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  const handleSave = () => {
+    setProviderApiKey(provider.id, key);
+    setProviderKeyTtl(provider.id, ttl);
+    onSaved();
+  };
+
+  return createPortal(
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center" onClick={onClose}>
+      <div className="absolute inset-0 bg-black/40" />
+      <div
+        className="relative w-96 rounded-xl bg-card border border-border shadow-elevation-3 p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="text-sm font-medium text-foreground mb-3">
+          设置API密钥：{provider.name}
+        </h3>
+
+        <p className="text-xs text-muted-foreground mb-4">
+          您的密钥将被加密并存储在本地
+        </p>
+
+        {/* 会话时长 */}
+        <div className="mb-4">
+          <label className="text-xs text-muted-foreground mb-2 block">密钥有效期</label>
+          <div className="flex flex-wrap gap-1.5">
+            {TTL_OPTIONS.map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => setTtl(opt.value)}
+                className={`px-2.5 py-1 rounded text-xs transition-colors ${
+                  ttl === opt.value
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-secondary text-muted-foreground hover:bg-secondary/80'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* API Key 输入 */}
+        <div className="mb-4">
+          <label className="text-xs text-muted-foreground mb-1.5 block">{provider.name} API Key</label>
+          <input
+            ref={inputRef}
+            type="password"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            placeholder="sk-..."
+            className="w-full px-3 py-2 rounded-lg bg-secondary text-sm text-foreground border border-border outline-none focus:border-primary transition-colors"
+          />
+        </div>
+
+        {/* 操作按钮 */}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-lg text-xs text-muted-foreground hover:bg-secondary transition-colors"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            className="px-3 py-1.5 rounded-lg text-xs bg-primary text-primary-foreground hover:bg-primary-hover transition-colors"
+          >
+            保存
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/* ===== ModelPickerDropdown（portal 渲染到 body，左右两栏布局） ===== */
+
+interface ModelPickerDropdownProps {
+  open: boolean;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  activeModel: ActiveModel;
+  nodeCaps: ModelCapability[];
+  selectedProvider: ProviderDefinition | null;
+  onSelectProvider: (p: ProviderDefinition | null) => void;
+  onSelectModel: (providerId: string, modelId: string) => void;
+  onClose: () => void;
+  onOpenApiKey: (p: ProviderDefinition) => void;
+}
+
+function ModelPickerDropdown({
+  open,
+  triggerRef,
+  activeModel,
+  nodeCaps,
+  selectedProvider,
+  onSelectProvider,
+  onSelectModel,
+  onClose,
+  onOpenApiKey,
+}: ModelPickerDropdownProps) {
+  const [screenPos, setScreenPos] = useState<{ x: number; y: number } | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [hoveredProvider, setHoveredProvider] = useState<ProviderDefinition | null>(null);
+
+  // 跟踪 trigger 按钮的屏幕位置
+  useEffect(() => {
+    if (!open) return;
+    let running = true;
+    let raf = 0;
+
+    const tick = () => {
+      if (!running) return;
+      const btn = triggerRef.current;
+      if (btn) {
+        const rect = btn.getBoundingClientRect();
+        setScreenPos({ x: rect.left, y: rect.bottom + 4 });
+      }
+      raf = requestAnimationFrame(tick);
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => {
+      running = false;
+      cancelAnimationFrame(raf);
+    };
+  }, [open, triggerRef]);
+
+  // 点击外部关闭
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+    const raf = requestAnimationFrame(() => {
+      document.addEventListener('mousedown', onDown);
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [open, onClose]);
+
+  if (!open || !screenPos) return null;
+
+  const colW = 220;
+  // 显示悬停的供应商或选中的供应商
+  const displayProvider = hoveredProvider ?? selectedProvider;
+  const totalW = displayProvider && displayProvider.id !== 'relay' ? colW * 2 + 1 : colW;
+  let left = screenPos.x;
+  let top = screenPos.y;
+  // 边界：右边界
+  if (left + totalW > window.innerWidth - 8) left = window.innerWidth - totalW - 8;
+  if (left < 8) left = 8;
+
+  return createPortal(
+    <div
+      ref={panelRef}
+      className="fixed rounded-xl bg-card border border-border shadow-elevation-3 z-[9999] overflow-hidden"
+      style={{ left, top, width: totalW }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <div className="flex">
+        {/* 左栏：供应商列表 */}
+        <div className="w-[220px] border-r border-border">
+          <div className="max-h-80 overflow-y-auto">
+            {getProviderConfigs().map((p) => {
+              const keyStatus = getProviderKeyStatus(p.id);
+              return (
+                <div
+                  key={p.id}
+                  className={`flex items-center gap-2 px-3 py-2 text-xs cursor-pointer transition-colors ${
+                    (hoveredProvider?.id === p.id || selectedProvider?.id === p.id || activeModel.providerId === p.id) ? 'bg-primary/10 text-foreground' : 'hover:bg-secondary text-muted-foreground'
+                  }`}
+                  onClick={() => onSelectProvider(p)}
+                  onMouseEnter={() => setHoveredProvider(p)}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeModel.providerId === p.id ? 'bg-primary' : 'bg-border'}`} />
+                  <span className="flex-1 truncate">{p.name}</span>
+                  {/* 设置 icon - 所有供应商都显示 */}
+                  <div
+                    className="shrink-0 flex items-center gap-0.5 px-1 py-0.5 rounded hover:bg-muted-foreground/20 transition-all overflow-hidden group"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenApiKey(p);
+                    }}
+                    title={keyStatus.hasKey ? '修改API密钥' : '设置API密钥'}
+                  >
+                    <Settings className="w-3 h-3 shrink-0" />
+                    <span className="max-w-0 group-hover:max-w-[100px] transition-all duration-200 whitespace-nowrap overflow-hidden text-[10px]">
+                      {keyStatus.hasKey ? '修改API密钥' : '设置API密钥'}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-muted-foreground/50 shrink-0">{p.models.length}</span>
+                  <ChevronRight className="w-3 h-3 text-muted-foreground/50 shrink-0" />
+                </div>
+              );
+            })}
+            {/* 中转站入口 */}
+            <div className="border-t border-border">
+              <div
+                className="flex items-center gap-2 px-3 py-2 text-xs cursor-pointer hover:bg-secondary text-muted-foreground"
+                onClick={() => onSelectProvider({ id: 'relay', name: '中转站', type: 'openai-compatible', baseUrl: '', models: [] })}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-border" />
+                <span className="flex-1">中转站（自定义）</span>
+                <ChevronRight className="w-3 h-3 text-muted-foreground/50" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 右栏：模型列表（悬停或选中供应商时显示） */}
+        {displayProvider && displayProvider.id !== 'relay' && (
+          <div className="w-[220px]">
+            <div className="max-h-80 overflow-y-auto">
+              <div
+                className="flex items-center gap-2 px-3 py-2 text-xs cursor-pointer hover:bg-secondary border-b border-border"
+                onClick={() => { onSelectProvider(null); setHoveredProvider(null); }}
+              >
+                <ChevronDown className="w-3 h-3 rotate-90 text-muted-foreground" />
+                <span className="text-muted-foreground">返回</span>
+              </div>
+              {displayProvider.models
+                .filter((m) => nodeCaps.every((c) => m.capabilities.includes(c)))
+                .map((m) => (
+                  <div
+                    key={m.id}
+                    className={`flex items-center gap-2 px-3 py-2 text-xs cursor-pointer transition-colors ${
+                      activeModel.modelId === m.id && activeModel.providerId === displayProvider.id
+                        ? 'bg-primary/10 text-foreground'
+                        : 'hover:bg-secondary text-muted-foreground'
+                    }`}
+                    onClick={() => onSelectModel(displayProvider.id, m.id)}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeModel.modelId === m.id ? 'bg-primary' : 'bg-border'}`} />
+                    <span className="flex-1 truncate">{m.name}</span>
+                    <div className="flex gap-0.5 shrink-0">
+                      {m.capabilities.includes('image') && <span className="text-[9px] px-1 rounded bg-secondary">图</span>}
+                      {m.capabilities.includes('video') && <span className="text-[9px] px-1 rounded bg-secondary">视</span>}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
+
+        {/* 右栏：中转站列表 */}
+        {displayProvider && displayProvider.id === 'relay' && (
+          <div className="w-[220px]">
+            <div className="max-h-80 overflow-y-auto">
+              <div
+                className="flex items-center gap-2 px-3 py-2 text-xs cursor-pointer hover:bg-secondary text-muted-foreground border-b border-border"
+                onClick={() => onSelectProvider(null)}
+              >
+                <ChevronDown className="w-3 h-3 rotate-90" />
+                返回
+              </div>
+              {llm.relays.length === 0 ? (
+                <div className="px-3 py-4 text-xs text-muted-foreground/50 text-center">
+                  暂无中转站，请在设置中添加
+                </div>
+              ) : (
+                llm.relays.map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex items-center gap-2 px-3 py-2 text-xs cursor-pointer hover:bg-secondary"
+                    onClick={() => {
+                      if (r.models[0]) onSelectModel(r.id, r.models[0]);
+                    }}
+                  >
+                    <span className="flex-1 truncate">{r.name}</span>
+                    <span className="text-[10px] text-muted-foreground/50">{r.models[0] ?? '未配置'}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/* ===== 文本节点内置提示词模板（一键填充输入框） ===== */
+
+const TEXT_NODE_PRESETS: { label: string; text: string }[] = [
+  { label: '生成提示词', text: '请为以上内容生成一段简洁、可直接用于 AI 图片生成的提示词，只输出提示词本身。' },
+  { label: '润色', text: '请润色以上内容，使其表达更专业、精炼、自然，直接输出润色后的结果。' },
+  { label: '中译英', text: '请将以上内容翻译成地道英文，直接输出译文。' },
+  { label: '要点总结', text: '请提取以上内容的要点，用列表直接输出。' },
+];
+
+/* ===== AIChatPanel ===== */
 
 export interface AIChatPanelProps {
   content: string;
   messages: NodeChatMessage[];
-  /** 受控 draft 文本（与 ChatPanel 保持兼容，可选） */
   draft?: string;
   pending: boolean;
   onContentChange: (content: string) => void;
   onDraftChange?: (text: string) => void;
-  /** 文本提交回调 — 不带 payload 的最简形式 */
   onSend: (text: string) => void;
-  /** 结构化提交回调（带 mentions + attachments）。若提供则优先使用 */
   onPayloadSend?: (payload: AIInputPayload) => void;
-  /** 覆盖默认的 @mention 候选 */
-  mentionSuggestions?: MentionSuggestion[];
-  /** 自定义 placeholder */
+  onAbort?: () => void;
   placeholder?: string;
+  nodeType?: string;
+  /** 上游传入的图片（连接的其他图片节点） */
+  inputImage?: string;
 }
 
-/**
- * AIChatPanel — 在 ChatPanel 基础上把底部输入区替换为 AIInputBox。
- *
- * 保留行为：
- *  - 节点下方锚定逻辑（由 NodeAttachments 负责）
- *  - 顶部 content textarea（节点正文预览/编辑）
- *  - 中部消息历史滚动列表
- *  - 新增 AI 输入能力：@mention / 文件上传 / 语音 / Markdown 预览
- *
- * AIInputBox 是非受控的（自带内部 text/attachments 状态）。
- * 提交后清空自身；如需保留受控草稿，父组件可监听 onPayloadSend。
- */
 export function AIChatPanel({
   content,
   messages,
@@ -212,102 +515,239 @@ export function AIChatPanel({
   onSend,
   onPayloadSend,
   onDraftChange,
-  mentionSuggestions,
+  onAbort,
   placeholder,
+  nodeType = 'text',
+  inputImage,
 }: AIChatPanelProps) {
   const listRef = useRef<HTMLDivElement>(null);
+  const [showModelPicker, setShowModelPicker] = useState(false);
+  const [showAssetPicker, setShowAssetPicker] = useState(false);
+  const [attachments, setAttachments] = useState<Asset[]>([]);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // 本地草稿 — 不直接绑定节点内容，发送后清空
+  const [draft, setDraft] = useState('');
+
+  const pickerAssets: Asset[] = MOCK_ASSETS;
+  const activeModel = llm.getActiveModel();
+  const isTextNode = nodeType === 'text' || nodeType === 'text-gen';
+  const nodeCaps = getNodeCapabilities(nodeType);
+  const [selectedProviderInline, setSelectedProviderInline] = useState<ProviderDefinition | null>(null);
+  const [apiKeyProvider, setApiKeyProvider] = useState<ProviderDefinition | null>(null);
+
+  // 获取当前选中模型的供应商密钥状态
+  const currentProvider = getProviderConfigs().find((p) => p.id === activeModel.providerId);
+  const currentKeyStatus = currentProvider ? getProviderKeyStatus(currentProvider.id) : null;
+  const isRelay = !!activeModel.relayId;
+  // 输入框是否可用：中转站或有有效 key
+  const canInput = isRelay || (!!currentKeyStatus && currentKeyStatus.hasKey && !currentKeyStatus.expired);
+
+  // 输入框 placeholder
+  const getInputPlaceholder = () => {
+    if (placeholder) return placeholder;
+    if (isRelay) return '输入提示词...';
+    if (!currentKeyStatus) return '输入提示词...';
+    if (!currentKeyStatus.hasKey) return `请先设置 ${currentProvider?.name ?? ''} API Key`;
+    if (currentKeyStatus.expired) return `${currentProvider?.name ?? ''} API Key 已过期，请重新设置`;
+    return '输入提示词...';
+  };
 
   useEffect(() => {
-    listRef.current?.scrollTo({
-      top: listRef.current.scrollHeight,
-      behavior: 'auto',
-    });
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'auto' });
   }, [messages.length, pending]);
 
-  /** AIInputBox 提交时：先把结构化 payload 抛给父组件，再退回到文本 send */
+  const handleTogglePicker = () => {
+    setShowModelPicker(s => !s);
+  };
+
+  const handleClosePicker = useCallback(() => {
+    setShowModelPicker(false);
+    setSelectedProviderInline(null);
+  }, []);
+
+  const handleSelectModel = (providerId: string, modelId: string) => {
+    llm.setActiveModel({ providerId, modelId });
+    setShowModelPicker(false);
+    setSelectedProviderInline(null);
+  };
+
+  const handleSelectAsset = (asset: Asset) => {
+    setAttachments((prev) => (prev.find((a) => a.id === asset.id) ? prev : [...prev, asset]));
+    setShowAssetPicker(false);
+  };
+
+  const handleRemoveAttachment = (id: string) => {
+    setAttachments((prev) => prev.filter((a) => a.id === id));
+  };
+
+  // 发送草稿 — 发送后保留输入内容，方便微调后再次发送
+  const handleSend = () => {
+    if (!draft.trim()) return;
+    onSend(draft);
+  };
+
   const handlePayloadSubmit = async (payload: AIInputPayload) => {
+    const assetNote = attachments.length ? `\n\n[附件: ${attachments.map((a) => a.name).join(', ')}]` : '';
+    const enriched: AIInputPayload = { ...payload, text: payload.text + assetNote };
     if (onPayloadSend) {
-      await onPayloadSend(payload);
+      await onPayloadSend(enriched);
       return;
     }
-    // 兜底：把纯文本透传给老的 onSend，让现有链路不破坏
-    onSend(payload.text);
-    onDraftChange?.('');
+    onSend(enriched.text);
   };
 
   return (
     <div className="w-[480px] rounded-xl bg-card text-card-foreground shadow-elevation-3 overflow-hidden border border-border">
-      {/* 节点正文预览/编辑 — 与 ChatPanel 顶部保持一致 */}
-      <div className="flex items-start gap-2 px-4 py-3 border-b border-border bg-secondary/40">
-        <Plus className="w-4 h-4 text-muted-foreground shrink-0 mt-1" />
-        <textarea
-          value={content}
-          onChange={(e) => onContentChange(e.target.value)}
-          placeholder="描述任何你想要生成的内容"
-          rows={2}
-          className="flex-1 text-body text-foreground bg-transparent outline-none resize-none placeholder:text-muted-foreground/60 leading-relaxed max-h-24"
-        />
-      </div>
+      {/* 输入区 */}
+      <div className="border-t border-border relative">
+        {/* 引用素材区 — pending 时禁用 */}
+        <div className={`px-3 pt-2 ${pending ? 'opacity-40 pointer-events-none' : ''}`}>
+          <div className="flex flex-wrap gap-1.5">
+            {inputImage && (
+              <div className="relative w-12 h-12 rounded-lg border border-primary/40 overflow-hidden" title="上游输入图片">
+                <img src={inputImage} alt="上游输入" className="h-full w-full object-cover" />
+              </div>
+            )}
+            {attachments.map((a) => (
+              <div key={a.id} className="relative w-12 h-12 rounded-lg border border-border overflow-hidden group" title={a.name}>
+                {a.thumbnailUrl ? (
+                  <img src={a.thumbnailUrl} alt={a.name} className="h-full w-full object-cover" />
+                ) : (
+                  <div className="h-full w-full bg-secondary flex items-center justify-center text-[9px] text-muted-foreground truncate px-1">
+                    {a.name.replace(/^.*\./, '').toUpperCase()}
+                  </div>
+                )}
+                {!pending && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAttachment(a.id)}
+                    className="absolute inset-0 items-center justify-center bg-background/70 text-foreground hidden group-hover:flex"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+            {/* 新增按钮 */}
+            {!pending && (
+              <button
+                type="button"
+                onClick={() => setShowAssetPicker(true)}
+                className="relative w-12 h-12 rounded-lg border border-dashed border-border hover:border-primary/50 hover:bg-secondary/50 flex items-center justify-center text-muted-foreground/50 hover:text-primary transition-colors"
+                title="添加素材"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </div>
 
-      {/* 历史消息列表 */}
-      <div
-        ref={listRef}
-        className="max-h-64 overflow-y-auto px-4 py-3 flex flex-col gap-3 scroll-smooth"
-      >
-        {messages.length === 0 && !pending && (
-          <p className="text-body text-muted-foreground/60 text-center py-4">
-            描述内容后按 Enter 发送，支持 @智能体 / @工具 / 拖入文件 / 语音输入
-          </p>
+        {showAssetPicker && !pending && (
+          <AssetPicker
+            assets={pickerAssets}
+            onSelect={handleSelectAsset}
+            onClose={() => setShowAssetPicker(false)}
+          />
         )}
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            className={`flex flex-col gap-1 text-body ${m.role === 'user' ? 'items-end' : 'items-start'}`}
+
+        {/* textarea — pending 时禁用 */}
+        <div className="px-3 py-2">
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={pending ? 'AI 正在回复...' : getInputPlaceholder()}
+            disabled={!canInput || pending}
+            rows={3}
+            className={`w-full text-sm bg-transparent outline-none resize-none leading-relaxed ${
+              canInput && !pending
+                ? 'text-foreground placeholder:text-muted-foreground/50'
+                : 'text-muted-foreground/50 cursor-not-allowed placeholder:text-muted-foreground/40'
+            }`}
+          />
+        </div>
+
+        {/* 文本节点内置提示词模板 — 一键填充 */}
+        {isTextNode && !pending && (
+          <div className="flex flex-wrap gap-1 px-3 pb-1.5">
+            {TEXT_NODE_PRESETS.map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => setDraft(p.text)}
+                title={p.text}
+                className="px-2 py-0.5 rounded-md text-[10px] text-muted-foreground bg-secondary/60 border border-border/60 hover:text-foreground hover:border-primary/40 transition-colors"
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* footer：模型选择 + 发送/停止 */}
+        <div className="flex items-center justify-between px-3 pb-2">
+          <button
+            ref={triggerRef}
+            type="button"
+            onClick={handleTogglePicker}
+            className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors ${
+              pending ? 'text-muted-foreground/40 cursor-not-allowed' : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
+            }`}
+            disabled={pending}
           >
-            <span className="text-micro uppercase tracking-wider text-muted-foreground/50">
-              {m.role === 'user' ? '你' : 'AI'}
-            </span>
-            <div
-              className={`rounded-lg px-3 py-2 max-w-[95%] whitespace-pre-wrap leading-relaxed ${
-                m.role === 'user'
-                  ? 'bg-primary/15 text-foreground'
-                  : 'bg-secondary text-secondary-foreground'
-              }`}
+            <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+            <span>{llm.getCurrentModelLabel()}</span>
+            <ChevronDown className="w-3 h-3" />
+          </button>
+
+          {pending ? (
+            <button
+              type="button"
+              onClick={() => onAbort?.()}
+              className="shrink-0 w-8 h-8 flex items-center justify-center bg-destructive text-destructive-foreground rounded-lg hover:bg-destructive/90 transition-colors"
+              title="停止生成"
             >
-              {m.content}
-            </div>
-          </div>
-        ))}
-        {pending && (
-          <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
-            <span className="inline-block w-1 h-1 rounded-full bg-muted-foreground animate-pulse" />
-            <span>AI 思考中...</span>
-          </div>
-        )}
-      </div>
-
-      {/* AIInputBox — 替代 ChatPanel 的简易 input */}
-      <div className="border-t border-border">
-        <AIInputBox
-          pending={pending}
-          placeholder={placeholder ?? '向 AI 提问 · 输入 / 上传 / @ / 语音'}
-          mentionSuggestions={mentionSuggestions}
-          onSubmit={handlePayloadSubmit}
-        />
-      </div>
-
-      {/* 状态栏 — 与 ChatPanel 保持视觉一致 */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-t border-border/40 text-[10px] text-muted-foreground/70">
-        <span>◆ Claude Sonnet</span>
-        <div className="flex items-center gap-2">
-          <span title="语音">🎤</span>
-          <span title="深度">1×</span>
-          <span>⌘1</span>
+              <Square className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={!canInput || !draft.trim()}
+              className="shrink-0 w-8 h-8 flex items-center justify-center bg-primary text-primary-foreground rounded-lg hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* 顶部小三角 — 与 ChatPanel 对齐 */}
+      {/* 顶部小三角 */}
       <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 bg-card border-l border-t border-border" aria-hidden />
+
+      {/* 模型选择下拉 — portal 渲染到 body */}
+      <ModelPickerDropdown
+        open={showModelPicker}
+        triggerRef={triggerRef}
+        activeModel={activeModel}
+        nodeCaps={nodeCaps}
+        selectedProvider={selectedProviderInline}
+        onSelectProvider={setSelectedProviderInline}
+        onSelectModel={handleSelectModel}
+        onClose={handleClosePicker}
+        onOpenApiKey={setApiKeyProvider}
+      />
+
+      {/* API Key 设置弹框 — 在 dropdown 外，避免被点击外部关闭 */}
+      {apiKeyProvider && (
+        <ApiKeyModal
+          provider={apiKeyProvider}
+          onClose={() => setApiKeyProvider(null)}
+          onSaved={() => setApiKeyProvider(null)}
+        />
+      )}
     </div>
   );
 }
