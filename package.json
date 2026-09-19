@@ -9,7 +9,8 @@
     "tauri:dev": "pnpm --filter @tongqu/desktop tauri:dev",
     "tauri:build": "pnpm --filter @tongqu/desktop tauri:build",
     "lint": "pnpm -r --parallel lint",
-    "clean": "pnpm -r --parallel clean"
+    "clean": "pnpm -r --parallel clean",
+    "tokens:gen": "node scripts/generate-design-tokens.mjs"
   },
   "packageManager": "pnpm@9.0.0",
   "engines": {
