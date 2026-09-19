@@ -14,7 +14,6 @@ import {
   getProjectById,
   touchProject,
   saveProjectGraph,
-  saveProjectThumbnail,
   type Project,
 } from "@tongqu/data-core";
 import {
@@ -43,12 +42,7 @@ import {
   nextNodeId,
 } from "@/lib/workflowSerialize";
 import { useWorkflowHistory } from "@/hooks/useWorkflowHistory";
-
-/** 防抖保存间隔（毫秒）。 */
-const SAVE_DEBOUNCE_MS = 1500;
-
-/** 缩略图生成防抖间隔（毫秒） — 比 graph 保存更久，避免频繁 canvas 渲染。 */
-const THUMB_DEBOUNCE_MS = 2500;
+import { useWorkflowPersistence } from "@/hooks/useWorkflowPersistence";
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
@@ -266,64 +260,17 @@ export default function WorkspaceProject() {
   const graphRef = useRef(graph);
   graphRef.current = graph;
 
-  // 上次成功保存的序列化 — 用于避免无变化时重复写入
-  const lastSavedRef = useRef<string>(serializeGraph(EMPTY_GRAPH));
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // 缩略图防抖定时器与最近一次生成的 data URL
-  const thumbTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastThumbRef = useRef<string | null>(null);
-
   // 暴露 focus 方法给内层 WorkspaceCanvas 设置
   const focusNodeRef = useRef<((nodeId: string) => void) | null>(null);
 
   // Viewport center callback — populated by WorkflowCanvas
   const viewportCenterRef = useRef<(() => { x: number; y: number }) | null>(null);
 
-  // 卸载前冲洗一次待保存数据，避免最后一刻改动丢失
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-        // 强制保存（navigate / 卸载场景）
-        if (id) {
-          const latest = serializeGraph(graphRef.current);
-          if (latest !== lastSavedRef.current) {
-            lastSavedRef.current = latest;
-            void saveProjectGraph(id, latest).catch((e) => {
-              console.warn('[workspace] unmount flush 保存失败:', e);
-            });
-          }
-        }
-      }
-      if (thumbTimerRef.current) {
-        clearTimeout(thumbTimerRef.current);
-        thumbTimerRef.current = null;
-      }
-    };
-  }, [id]);
-
-  /** 防抖保存图到数据库。只存 graph_data + updated_at。 */
-  const persistGraph = useCallback((next: WorkflowGraph) => {
-    if (!id) return;
-    const serialized = serializeGraph(next);
-    if (serialized === lastSavedRef.current) return; // 没有变化，跳过
-
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      saveTimerRef.current = null;
-      // 闭包内重新读取最新序列化（防过期）
-      const latest = serializeGraph(graphRef.current);
-      if (latest === lastSavedRef.current) return;
-      lastSavedRef.current = latest;
-      void saveProjectGraph(id, latest).catch((e) => {
-        console.warn("[workspace] 保存图失败:", e);
-      });
-    }, SAVE_DEBOUNCE_MS);
-
-    // 缩略图独立防抖（比 graph 更久，避免频繁 canvas 渲染）
-    scheduleThumbnail(next);
-  }, [id]);
+  /** 工作流持久化（hook — graph_data + 缩略图防抖写入 + 卸载 flush） */
+  const { persistGraph, markSaved } = useWorkflowPersistence({
+    projectId: id,
+    graphRef,
+  });
 
   /**
    * mutation 入口：更新 state 并触发防抖持久化。
@@ -341,7 +288,7 @@ export default function WorkspaceProject() {
         return next;
       });
     },
-    [persistGraph],
+    [persistGraph, graphRef],
   );
 
   /** 工作流操作历史（hook — 抽到 useWorkflowHistory） */
@@ -352,21 +299,6 @@ export default function WorkspaceProject() {
     restoreHistory,
     clearHistory,
   } = useWorkflowHistory(graphRef, updateGraph, setActiveNodeId);
-
-  /** 防抖生成并保存缩略图。 */
-  const scheduleThumbnail = useCallback((next: WorkflowGraph) => {
-    if (thumbTimerRef.current) clearTimeout(thumbTimerRef.current);
-    thumbTimerRef.current = setTimeout(() => {
-      thumbTimerRef.current = null;
-      const dataUrl = renderThumbnailToDataUrl(next);
-      if (!dataUrl) return;
-      if (dataUrl === lastThumbRef.current) return;
-      lastThumbRef.current = dataUrl;
-      void saveProjectThumbnail(id!, dataUrl).catch((e) => {
-        console.warn("[workspace] 保存缩略图失败:", e);
-      });
-    }, THUMB_DEBOUNCE_MS);
-  }, [id]);
 
   useEffect(() => {
     if (!id) return;
@@ -382,7 +314,7 @@ export default function WorkspaceProject() {
             ? initialGraphFromTemplate
             : parseGraphData(p?.graphData ?? null, EMPTY_GRAPH);
           setGraph(initial);
-          lastSavedRef.current = serializeGraph(initial);
+          markSaved(initial);
         }
         await touchProject(id);
         // 模板创建的图需立即持久化，避免刷新丢失
