@@ -974,6 +974,24 @@ export default function WorkspaceProject() {
       const result = await execute({
         graph: graphRef.current,
         inputs: {},
+        // 依赖注入：LLM（ai-core）和 导出（export-core）。
+        // 节点执行器通过 ctx.lm / ctx.export 调用，workflow-core 不直接依赖这两个包。
+        lm: {
+          complete: (req) => llm.complete(req as Parameters<typeof llm.complete>[0]),
+        },
+        export: {
+          exportPpt: async (input) => {
+            const res = await exportWorkflowPpt({
+              graph: input.graph,
+              format: 'ppt',
+              fileName: input.title,
+            });
+            return {
+              fileName: res.filePath ?? `${input.title ?? 'workflow'}.pptx`,
+              size: 0,
+            };
+          },
+        },
         // 实时上报：起手设 running / 结束设 success/error，
         // 画布节点边框 + 角标会随进度逐个点亮
         onProgress: (ev) => {

@@ -54,6 +54,49 @@ export interface ExecutionContext {
    * UI 可以据此实时更新节点状态（成功/失败/进行中）。
    */
   onProgress?: (event: ExecutionProgressEvent) => void;
+  /**
+   * 可选的 LLM 调用依赖接口。text-gen / image-ai 等节点需要它。
+   * workflow-core 不依赖 ai-core，由调用方（desktop）在 execute() 之前注入。
+   */
+  lm?: ChatCompleter;
+  /** 可选的导出能力。export-ppt 等节点需要它。 */
+  export?: ExportDriver;
+}
+
+/**
+ * 抽象 LLM 调用接口，与 ai-core 的 LLMRequest / LLMResponse 兼容。
+ * workflow-core 不直接依赖 ai-core，避免循环依赖。
+ */
+export interface ChatCompleter {
+  complete(req: ChatRequest): Promise<ChatResponse>;
+}
+
+export interface ChatRequest {
+  model: string;
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+  temperature?: number;
+  maxTokens?: number;
+  signal?: AbortSignal;
+}
+
+export interface ChatResponse {
+  content: string;
+}
+
+/**
+ * 抽象导出接口。export-ppt / export-pdf / export-docx 都走这里。
+ */
+export interface ExportDriver {
+  /** 导出工作流为 PPT（PowerPoint）。返回下载的文件名 + 大小 */
+  exportPpt(input: ExportPptInput): Promise<{ fileName: string; size: number }>;
+}
+
+export interface ExportPptInput {
+  graph: WorkflowGraph;
+  /** 节点 ID → 产出（输出值）的映射 */
+  nodeOutputs: Record<string, unknown>;
+  /** PPT 标题 */
+  title?: string;
 }
 
 /** 执行过程中上报的状态事件 */

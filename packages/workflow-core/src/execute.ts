@@ -1,14 +1,30 @@
 import type { ExecutionContext, ExecutionResult, WorkflowGraph, WorkflowNode } from './types';
-import { executeDataNode } from './executors/data';
-import { executeTransformNode } from './executors/transform';
-import { executeOutputNode } from './executors/output';
-import { executeImageNode } from './executors/image';
-import { executeFileNode } from './executors/file';
-import { executeMapNode } from './executors/map';
-import { executeConvertNode } from './executors/convert';
-import { executeFilterNode } from './executors/filter';
-import { executeAggregateNode } from './executors/aggregate';
-import { executeExportFileNode } from './executors/export-file';
+import {
+  executeDataNode,
+  executeTransformNode,
+  executeOutputNode,
+  executeImageNode,
+  executeFileNode,
+  executeMapNode,
+  executeConvertNode,
+  executeFilterNode,
+  executeAggregateNode,
+  executeExportFileNode,
+  // 新增
+  executeTextNode,
+  executeSensorNode,
+  executeTemplateNode,
+  executeMergeNode,
+  executeStatisticsNode,
+  executeSpatialNode,
+  executeReportNode,
+  executeTextGenNode,
+  executeImageAiNode,
+  executeSpatialAiNode,
+  executePredictNode,
+  executeViewNode,
+  executeExportPptNode,
+} from './executors';
 
 export function topologicalSort(graph: WorkflowGraph): string[] {
   const indegree = new Map<string, number>();
@@ -50,18 +66,44 @@ function collectInputs(nodeId: string, graph: WorkflowGraph, outputs: Record<str
   return merged;
 }
 
-async function executeNode(node: WorkflowNode, inputs: Record<string, unknown>): Promise<unknown> {
+async function executeNode(
+  node: WorkflowNode,
+  inputs: Record<string, unknown>,
+  ctx: ExecutionContext,
+): Promise<unknown> {
+  const depCtx = { lm: ctx.lm, export: ctx.export, signal: ctx.signal };
   switch (node.type) {
+    // ── 数据源 / 转换 ──
     case 'data': return executeDataNode(node, inputs);
+    case 'text': return executeTextNode(node, inputs);
+    case 'sensor': return executeSensorNode(node, inputs);
     case 'transform': return executeTransformNode(node, inputs);
-    case 'output': return executeOutputNode(node, inputs);
+    case 'template': return executeTemplateNode(node, inputs);
+    case 'filter': return executeFilterNode(node, inputs);
+    case 'aggregate': return executeAggregateNode(node, inputs);
+    case 'statistics': return executeStatisticsNode(node, inputs);
+    case 'convert': return executeConvertNode(node, inputs);
+    case 'spatial': return executeSpatialNode(node, inputs);
+    case 'merge': return executeMergeNode(node, inputs);
+    // ── AI ──
+    case 'text-gen': return executeTextGenNode(node, inputs, depCtx);
+    case 'image-ai': return executeImageAiNode(node, inputs);
+    case 'spatial-ai': return executeSpatialAiNode(node, inputs);
+    case 'predict': return executePredictNode(node, inputs);
+    // ── 视图（仅透传，UI 层渲染） ──
+    case 'chart':
+    case 'table':
+    case '3d-viewer':
+      return executeViewNode(node, inputs);
+    // ── 资产 / 输出 ──
     case 'image': return executeImageNode(node, inputs);
     case 'file': return executeFileNode(node, inputs);
     case 'map': case 'map-data': return executeMapNode(node, inputs);
-    case 'convert': return executeConvertNode(node, inputs);
-    case 'filter': return executeFilterNode(node, inputs);
-    case 'aggregate': return executeAggregateNode(node, inputs);
+    case 'output': return executeOutputNode(node, inputs);
+    case 'report': return executeReportNode(node, inputs);
+    // ── 导出 ──
     case 'export-file': case 'export-json': return executeExportFileNode(node, inputs);
+    case 'export-ppt': return executeExportPptNode(node, inputs, depCtx, ctx);
     default: throw new Error(`未知节点类型: ${node.type}`);
   }
 }
@@ -88,7 +130,7 @@ export async function execute(ctx: ExecutionContext): Promise<ExecutionResult> {
     ctx.onProgress?.({ nodeId, status: 'running', ts: Date.now() });
     const inputs = collectInputs(nodeId, ctx.graph, outputs);
     try {
-      const result = await executeNode(node, inputs);
+      const result = await executeNode(node, inputs, ctx);
       outputs[nodeId] = result;
       logs.push({ nodeId, level: 'info', message: `${node.type}::${node.title} 完成`, ts: Date.now() });
       ctx.onProgress?.({ nodeId, status: 'success', output: result, ts: Date.now() });
