@@ -24,6 +24,7 @@ import {
   type WorkflowGraph,
   type WorkflowNode,
   type ExecutionResult,
+  type NodeExecutionStatus,
 } from "@tongqu/workflow-core";
 import { llm, type LLMMessage } from "@tongqu/ai-core";
 import {
@@ -94,6 +95,7 @@ function WorkspaceCanvas(props: {
   nodeMessages: Map<string, NodeChatMessage[]>;
   nodeDrafts: Map<string, string>;
   pendingNodeIds: Set<string>;
+  nodeStatuses: Record<string, NodeExecutionStatus>;
   onNodeClick: (nodeId: string) => void;
   onNodeDoubleClick: (nodeId: string) => void;
   onNodeMouseEnter: (id: string) => void;
@@ -127,6 +129,7 @@ function WorkspaceCanvas(props: {
     nodeMessages,
     nodeDrafts,
     pendingNodeIds,
+    nodeStatuses,
     onNodeClick,
     onNodeDoubleClick,
     onNodeMouseEnter,
@@ -189,6 +192,7 @@ function WorkspaceCanvas(props: {
       onDraftChange={onDraftChange}
       onSendChat={onSendChat}
       onMaximizeNode={onMaximizeNode}
+      nodeStatuses={nodeStatuses}
       attachmentDragging={nodeDragging}
       attachmentAbove={
         activeNodeId ? (() => {
@@ -310,7 +314,7 @@ export default function WorkspaceProject() {
   const [executing, setExecuting] = useState(false);
   const [executionResult, setExecutionResult] = useState<ExecutionResult | null>(null);
   // 节点最新状态：'success' | 'error' | 'idle'
-  const [nodeStatuses, setNodeStatuses] = useState<Record<string, 'success' | 'error' | 'idle'>>({});
+  const [nodeStatuses, setNodeStatuses] = useState<Record<string, NodeExecutionStatus>>({});
 
   const msgCounter = useRef(0);
   // 始终指向最新的 graph，让 chat 回调不需要把它列为依赖
@@ -967,21 +971,16 @@ export default function WorkspaceProject() {
     setExecutionResult(null);
     setNodeStatuses({});
     try {
-      const result = await execute({ graph: graphRef.current, inputs: {} });
+      const result = await execute({
+        graph: graphRef.current,
+        inputs: {},
+        // 实时上报：起手设 running / 结束设 success/error，
+        // 画布节点边框 + 角标会随进度逐个点亮
+        onProgress: (ev) => {
+          setNodeStatuses((prev) => ({ ...prev, [ev.nodeId]: ev.status }));
+        },
+      });
       setExecutionResult(result);
-      // 根据日志推导每个节点的状态
-      const statuses: Record<string, 'success' | 'error' | 'idle'> = {};
-      for (const log of result.logs) {
-        if (log.level === 'error') {
-          statuses[log.nodeId] = 'error';
-        } else if (log.level === 'info') {
-          // 只在未标记为 error 时标记 success（同一 nodeId 可能有多个 log）
-          if (statuses[log.nodeId] !== 'error') {
-            statuses[log.nodeId] = 'success';
-          }
-        }
-      }
-      setNodeStatuses(statuses);
     } catch (err) {
       console.warn("[workspace] 工作流执行失败:", err);
     } finally {
@@ -1086,6 +1085,17 @@ export default function WorkspaceProject() {
             {executionResult.logs.filter((l) => l.level === 'info').length} 节点
           </span>
         )}
+        {Object.keys(nodeStatuses).length > 0 && (
+          <button
+            type="button"
+            onClick={() => setNodeStatuses({})}
+            className="text-micro text-muted-foreground hover:text-foreground px-2 py-0.5 rounded-full hover:bg-secondary transition-colors"
+            title="清除节点状态高亮"
+            data-testid="clear-node-statuses"
+          >
+            清除状态
+          </button>
+        )}
       </div>
 
       {/* 漂浮胶囊工具栏 */}
@@ -1115,6 +1125,7 @@ export default function WorkspaceProject() {
             nodeMessages={nodeMessages}
             nodeDrafts={nodeDrafts}
             pendingNodeIds={pendingNodeIds}
+            nodeStatuses={nodeStatuses}
             onNodeClick={handleNodeClick}
             onNodeDoubleClick={handleNodeDoubleClick}
             onNodeMouseEnter={(id) => setHoverNodeId(id)}

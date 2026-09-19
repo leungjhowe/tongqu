@@ -1,6 +1,7 @@
 import { memo, useCallback, useRef, useState } from 'react';
 import { Handle, Position, NodeResizeControl } from '@xyflow/react';
 import type { NodeEditorData } from './WorkflowCanvas';
+import { NodeStatusBadge, getNodeBorderClass } from './NodeStatusBadge';
 
 interface NodeEditorProps extends NodeEditorData {
   nodeType?: string;
@@ -128,7 +129,7 @@ const MIN_SIZE = 200;
 const MAX_SIZE = 800;
 
 function NodeEditorImpl(props: NodeEditorProps) {
-  const { title, params, hover, active, onWidthChange, onContentChange, pending } = props;
+  const { title, params, hover, active, onWidthChange, onContentChange, pending, status } = props;
   const content = (params.content as string | undefined) ?? title ?? '';
   const nodeWidth = (params.width as number | undefined) ?? 325;
   const [editing, setEditing] = useState(false);
@@ -182,7 +183,7 @@ function NodeEditorImpl(props: NodeEditorProps) {
 
   return (
     <div
-      className={`group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${pending ? 'border-primary/60' : active ? 'node-active border-primary shadow-glow-primary' : 'border-border/60 hover:border-border-strong'}`}
+      className={`group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${getNodeBorderClass(status, active, pending)}`}
       style={{ width: `${nodeWidth}px` }}
     >
       {pending && (
@@ -191,6 +192,7 @@ function NodeEditorImpl(props: NodeEditorProps) {
           <div className="absolute inset-[1px] rounded-[11px] bg-card" />
         </div>
       )}
+      <NodeStatusBadge status={status} />
       <NodeResizeControl position="top-left" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tl" /></NodeResizeControl>
       <NodeResizeControl position="top-right" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tr" /></NodeResizeControl>
       <NodeResizeControl position="bottom-left" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="bl" /></NodeResizeControl>

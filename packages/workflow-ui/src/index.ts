@@ -19,6 +19,7 @@ export type {
   AIInputBoxProps,
 } from './AIInputBox';
 export { setEdgeColors, getEdgeColors, DEFAULT_EDGE_COLORS } from './FloatingEdge';
+export { NodeStatusBadge, getNodeBorderClass, getNodeStatusRingStyle } from './NodeStatusBadge';
 export type { EdgeColors } from './FloatingEdge';
 export { renderThumbnailToDataUrl, THUMB_WIDTH, THUMB_HEIGHT } from './ThumbnailGenerator';
 export type { ThumbnailGeneratorProps } from './ThumbnailGenerator';

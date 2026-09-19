@@ -118,6 +118,19 @@ a {
   }
 }
 
+/** 节点执行中状态的脉动光晕 —— 仅用于 status === 'running' */
+@keyframes node-status-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px hsl(var(--primary) / 0.20),
+      0 0 0 6px hsl(var(--primary) / 0.06);
+  }
+  50% {
+    box-shadow: 0 0 0 3px hsl(var(--primary) / 0.36),
+      0 0 0 8px hsl(var(--primary) / 0);
+  }
+}
+
 /* Handle 样式重置 */
 .react-flow__handle {
   background: transparent !important;

@@ -49,6 +49,25 @@ export interface ExecutionContext {
   graph: WorkflowGraph;
   inputs: Record<string, unknown>;
   signal?: AbortSignal;
+  /**
+   * 节点执行进度回调。每个节点 start / end 时调用，
+   * UI 可以据此实时更新节点状态（成功/失败/进行中）。
+   */
+  onProgress?: (event: ExecutionProgressEvent) => void;
+}
+
+/** 执行过程中上报的状态事件 */
+export type NodeExecutionStatus = 'idle' | 'running' | 'success' | 'error';
+
+export interface ExecutionProgressEvent {
+  nodeId: ID;
+  status: NodeExecutionStatus;
+  /** 产出结果（仅 end 时设置） */
+  output?: unknown;
+  /** 错误信息（仅 error 时设置） */
+  error?: string;
+  /** 自时间戳 */
+  ts: number;
 }
 
 export interface ExecutionResult {

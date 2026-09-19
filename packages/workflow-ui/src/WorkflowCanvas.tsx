@@ -9,7 +9,7 @@ import {
   type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import type { WorkflowGraph, WorkflowNode } from '@tongqu/workflow-core';
+import type { WorkflowGraph, WorkflowNode, NodeExecutionStatus } from '@tongqu/workflow-core';
 import NodeEditor from './NodeEditor';
 import NodeAttachments from './NodeAttachments';
 import FloatingEdge from './FloatingEdge';
@@ -34,6 +34,8 @@ export interface NodeEditorData extends Record<string, unknown> {
   messages: NodeChatMessage[];
   draft: string;
   pending: boolean;
+  /** 节点执行状态（Run 后由 WorkspaceProject 实时驱动） */
+  status?: NodeExecutionStatus;
   onTitleChange: (title: string) => void;
   onContentChange: (content: string) => void;
   onDraftChange: (text: string) => void;
@@ -78,6 +80,11 @@ export interface WorkflowCanvasProps {
   readOnly?: boolean;
   /** 地图节点放大回调 — 跳转 /app/map */
   onMaximizeNode?: (nodeId: string) => void;
+  /**
+   * 节点执行状态映射：nodeId → 'idle' | 'running' | 'success' | 'error'。
+   * 传 undefined 等价于全员 idle（默认状态）。
+   */
+  nodeStatuses?: Record<string, NodeExecutionStatus>;
 }
 
 export const WorkflowCanvas = memo(function WorkflowCanvas({
@@ -107,6 +114,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
   attachmentDragging,
   readOnly = false,
   onMaximizeNode,
+  nodeStatuses,
 }: WorkflowCanvasProps) {
   const nodes = useMemo(
     () =>
@@ -115,6 +123,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
         const draft = drafts.get(n.id) ?? '';
         const pending = pendingNodeIds.has(n.id);
         const isActive = activeNodeId === n.id;
+        const status = nodeStatuses?.[n.id];
         const data: NodeEditorData = {
           title: n.title,
           params: n.params,
@@ -123,6 +132,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
           messages: nodeMessages,
           draft,
           pending,
+          status,
           onTitleChange: (title: string) =>
             onUpdateNode?.(n.id, { title }),
           onContentChange: (content: string) =>
@@ -153,7 +163,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
           data,
         };
       }),
-    [graph.nodes, activeNodeId, messages, drafts, pendingNodeIds, onUpdateNode, onSendChat, onDraftChange, onMaximizeNode]
+    [graph.nodes, activeNodeId, messages, drafts, pendingNodeIds, onUpdateNode, onSendChat, onDraftChange, onMaximizeNode, nodeStatuses]
   );
 
   const edges = useMemo(

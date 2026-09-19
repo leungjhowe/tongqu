@@ -84,15 +84,19 @@ export async function execute(ctx: ExecutionContext): Promise<ExecutionResult> {
     const node = nodeMap.get(nodeId);
     if (!node) continue;
     if (ctx.signal?.aborted) { logs.push({ nodeId, level: 'warn', message: `${node.type}::${node.title} 已跳过（执行被中止）`, ts: Date.now() }); continue; }
+    // 上报 start
+    ctx.onProgress?.({ nodeId, status: 'running', ts: Date.now() });
     const inputs = collectInputs(nodeId, ctx.graph, outputs);
     try {
       const result = await executeNode(node, inputs);
       outputs[nodeId] = result;
       logs.push({ nodeId, level: 'info', message: `${node.type}::${node.title} 完成`, ts: Date.now() });
+      ctx.onProgress?.({ nodeId, status: 'success', output: result, ts: Date.now() });
     } catch (err) {
       const message = err instanceof Error ? err.message : '未知错误';
       logs.push({ nodeId, level: 'error', message: `${node.type}::${node.title} 失败: ${message}`, ts: Date.now() });
       outputs[nodeId] = null;
+      ctx.onProgress?.({ nodeId, status: 'error', error: message, ts: Date.now() });
     }
   }
   return { outputs, logs, durationMs: performance.now() - start };

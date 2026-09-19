@@ -1,5 +1,7 @@
 import { memo, useCallback, useRef } from 'react';
 import { Handle, Position, NodeResizeControl } from '@xyflow/react';
+import type { NodeExecutionStatus } from '@tongqu/workflow-core';
+import { NodeStatusBadge, getNodeBorderClass } from '../NodeStatusBadge';
 
 interface FileNodeProps {
   title: string;
@@ -7,6 +9,7 @@ interface FileNodeProps {
   hover: boolean;
   active: boolean;
   pending?: boolean;
+  status?: NodeExecutionStatus;
   onWidthChange: (w: number) => void;
   onContentChange: (v: string) => void;
 }
@@ -35,7 +38,7 @@ function formatSize(bytes: number): string {
 }
 
 function FileNodeImpl(props: FileNodeProps) {
-  const { title, params, active, pending, onWidthChange, onContentChange } = props;
+  const { title, params, active, pending, status, onWidthChange, onContentChange } = props;
   const nodeWidth = (params.width as number) ?? 325;
   const fileName = (params.name as string) ?? '';
   const fileSize = (params.size as number) ?? 0;
@@ -58,13 +61,14 @@ function FileNodeImpl(props: FileNodeProps) {
   }, [fileName]);
 
   return (
-    <div className={`group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${pending ? 'border-primary/60' : active ? 'node-active border-primary shadow-glow-primary' : 'border-border/60 hover:border-border-strong'}`} style={{ width: `${nodeWidth}px` }}>
+    <div className={`group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${getNodeBorderClass(status, active, pending)}`} style={{ width: `${nodeWidth}px` }}>
       {pending && (
         <div className="absolute inset-0 rounded-xl pointer-events-none overflow-hidden z-20">
           <div className="absolute inset-[-2px] rounded-xl" style={{ background: 'conic-gradient(from 0deg, transparent, hsl(var(--primary)) 20%, transparent 40%)', animation: 'spin 3s linear infinite' }} />
           <div className="absolute inset-[1px] rounded-[11px] bg-card" />
         </div>
       )}
+      <NodeStatusBadge status={status} />
       <NodeResizeControl position="top-left" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tl" /></NodeResizeControl>
       <NodeResizeControl position="top-right" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tr" /></NodeResizeControl>
       <NodeResizeControl position="bottom-left" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="bl" /></NodeResizeControl>
