@@ -29,6 +29,9 @@ import { llm, type LLMMessage } from "@tongqu/ai-core";
 import {
   exportWorkflowJson,
   exportWorkflowPng,
+  exportWorkflowPdf,
+  exportWorkflowPpt,
+  type ExportFormat,
 } from "@tongqu/export-core";
 import WorkflowToolbar from "@/components/workflow/WorkflowToolbar";
 import GlobalChatBar from "@/components/workflow/GlobalChatBar";
@@ -948,7 +951,7 @@ export default function WorkspaceProject() {
 
   /* ---- 导出处理 ---- */
   const handleExport = useCallback(
-    async (format: "json" | "png" | "both") => {
+    async (format: ExportFormat) => {
       const name = project?.name || graph.name || "workflow";
       try {
         if (format === "json" || format === "both") {
@@ -964,6 +967,14 @@ export default function WorkspaceProject() {
           } else {
             console.warn("[export] PNG 渲染失败");
           }
+        }
+        if (format === "pdf" || format === "ppt") {
+          // 生成中等尺寸缩略图用于嵌入
+          const dataUrl = renderThumbnailToDataUrl(graph, 1280, 800);
+          const opts = { graph, format, fileName: name, pngDataUrl: dataUrl ?? undefined };
+          const res =
+            format === "pdf" ? await exportWorkflowPdf(opts) : await exportWorkflowPpt(opts);
+          if (!res.success) console.warn(`[export] ${format.toUpperCase()} 导出失败:`, res.error);
         }
       } catch (err) {
         console.warn("[export] 导出异常:", err);

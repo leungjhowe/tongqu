@@ -5,6 +5,7 @@ import SearchPanel from "./SearchPanel";
 import HistoryPanel from "./HistoryPanel";
 import type { HistoryEntry } from "./HistoryPanel";
 import ExportFlyout from "./ExportFlyout";
+import type { ExportFormat } from "@tongqu/export-core";
 
 /** 可添加的节点类型定义 */
 interface NodeTypeDef {
@@ -44,7 +45,7 @@ export interface WorkflowToolbarProps {
   /** 当前工作流图 — 给导出用 */
   graphName?: string;
   /** 触发导出 */
-  onExport?: (format: "json" | "png" | "both") => void;
+  onExport?: (format: ExportFormat) => void;
 }
 
 /** 左侧胶囊工具栏单项 — 用 onMouseEnter/Leave + close delay，

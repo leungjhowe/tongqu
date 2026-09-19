@@ -4,7 +4,7 @@ import type { WorkflowGraph } from '@tongqu/workflow-core';
 export type { WorkflowGraph } from '@tongqu/workflow-core';
 
 /** 导出格式。 */
-export type ExportFormat = 'json' | 'png' | 'both';
+export type ExportFormat = 'json' | 'png' | 'pdf' | 'ppt' | 'both';
 
 /** 导出选项。 */
 export interface ExportOptions {

@@ -20,7 +20,9 @@
   },
   "dependencies": {
     "@tongqu/shared": "workspace:*",
-    "@tongqu/workflow-core": "workspace:*"
+    "@tongqu/workflow-core": "workspace:*",
+    "jspdf": "^4.2.1",
+    "pptxgenjs": "^4.0.1"
   },
   "peerDependencies": {
     "@tauri-apps/api": "^2",

@@ -1,5 +1,7 @@
 export { exportWorkflowJson } from './json';
 export { exportWorkflowPng } from './png';
+export { exportWorkflowPdf } from './pdf';
+export { exportWorkflowPpt } from './ppt';
 export { renderGraphToPngDataUrl } from './render';
 export {
   isTauri,
