@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { NAV_ITEMS, type NavKey } from "@tongqu/shared";
-import { HomeIcon, LayoutIcon, ArchiveIcon, LayersIcon } from "lucide-react";
+import { HomeIcon, LayoutIcon, ArchiveIcon, LayersIcon, GlobeIcon } from "lucide-react";
 import { useUIStore } from "@/stores/uiStore";
 import NavCapsule from "./NavCapsule";
 
@@ -9,11 +9,13 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   LayoutIcon,
   ArchiveIcon,
   LayersIcon,
+  GlobeIcon,
 };
 
 const ROUTE_BY_KEY: Record<NavKey, string> = {
   home: "/app/home",
   workspace: "/app/workspace",
+  map: "/app/map",
   assets: "/app/assets",
   templates: "/app/templates",
 };

@@ -5,6 +5,7 @@ import AppShell from "@/pages/AppShell";
 import WorkspaceProject from "@/pages/WorkspaceProject";
 import AssetsPage from "@/pages/AssetsPage";
 import TemplatesPage from "@/pages/TemplatesPage";
+import MapPage from "@/pages/MapPage";
 import { DashboardHome, WorkspacePage, ComingSoon } from "@/components/shell";
 
 /** 路由守卫：未登录跳 /login */
@@ -34,6 +35,7 @@ export function AppRouter() {
           <Route path="home" element={<DashboardHome />} />
           <Route path="workspace" element={<WorkspacePage />} />
           <Route path="workspace/:id" element={<WorkspaceProject />} />
+          <Route path="map" element={<MapPage />} />
           <Route path="assets" element={<AssetsPage />} />
           <Route path="templates" element={<TemplatesPage />} />
         </Route>

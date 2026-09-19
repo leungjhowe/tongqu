@@ -15,6 +15,7 @@ export const LAYOUT = {
 export const NAV_ITEMS: ReadonlyArray<{ key: NavKey; label: string; icon: string }> = [
   { key: 'home',      label: '主页',     icon: 'HomeIcon' },
   { key: 'workspace', label: '工作空间', icon: 'LayoutIcon' },
+  { key: 'map',       label: '地图',     icon: 'GlobeIcon' },
   { key: 'assets',    label: '资产',     icon: 'ArchiveIcon' },
   { key: 'templates', label: '模板',     icon: 'LayersIcon' },
 ];
