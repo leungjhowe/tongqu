@@ -1,20 +1,32 @@
-import type { ID } from '@tongqu/shared';
+import type { WorkflowGraph } from '@tongqu/workflow-core';
 
-export type ExportFormat = 'pptx' | 'png' | 'pdf';
+// 重新导出 WorkflowGraph，方便外部从 export-core 统一引入
+export type { WorkflowGraph } from '@tongqu/workflow-core';
 
-export interface ExportRequest {
+/** 导出格式。 */
+export type ExportFormat = 'json' | 'png' | 'both';
+
+/** 导出选项。 */
+export interface ExportOptions {
+  graph: WorkflowGraph;
   format: ExportFormat;
-  title: string;
-  source: { kind: 'workflow' | 'map' | 'chart'; id: ID };
-  options?: Record<string, unknown>;
+  /** 文件名前缀（不含扩展名），默认取 graph.name 或 'workflow'。 */
+  fileName?: string;
+  /** 已有的 PNG data URL（png / both 格式可选传入）。如不传则内部生成。 */
+  pngDataUrl?: string;
 }
 
+/** 导出结果。 */
 export interface ExportResult {
-  format: ExportFormat;
-  filename: string;
-  bytes: Uint8Array;
+  success: boolean;
+  /** 导出的文件路径（Tauri 桌面端）或文件名（web 下载）。 */
+  filePath?: string;
+  error?: string;
 }
 
-export interface Exporter {
-  export(req: ExportRequest): Promise<ExportResult>;
+/** JSON 导出文件的顶层结构（含元数据）。 */
+export interface WorkflowExportJson {
+  version: '1.0';
+  exportedAt: string;
+  graph: WorkflowGraph;
 }

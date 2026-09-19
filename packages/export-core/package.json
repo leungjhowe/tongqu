@@ -19,7 +19,24 @@
     "clean": "rm -rf dist .tsbuildinfo"
   },
   "dependencies": {
-    "@tongqu/shared": "workspace:*"
+    "@tongqu/shared": "workspace:*",
+    "@tongqu/workflow-core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-fs": "^2",
+    "@tongqu/workflow-ui": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@tauri-apps/api": {
+      "optional": true
+    },
+    "@tauri-apps/plugin-fs": {
+      "optional": true
+    },
+    "@tongqu/workflow-ui": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "typescript": "^5.5.4"
