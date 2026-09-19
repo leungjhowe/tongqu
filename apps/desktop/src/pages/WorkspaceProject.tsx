@@ -6,7 +6,6 @@ import {
   AIChatPanel,
   renderThumbnailToDataUrl,
   collectUpstreamContext,
-  contextToPrompt,
   type NodeChatMessage,
   type AIInputPayload,
 } from "@tongqu/workflow-ui";
@@ -21,7 +20,6 @@ import {
   type WorkflowNode,
   type NodeExecutionStatus,
 } from "@tongqu/workflow-core";
-import { llm, type LLMMessage } from "@tongqu/ai-core";
 import {
   exportWorkflowJson,
   exportWorkflowPng,
@@ -42,6 +40,7 @@ import {
 import { useWorkflowHistory } from "@/hooks/useWorkflowHistory";
 import { useWorkflowPersistence } from "@/hooks/useWorkflowPersistence";
 import { useWorkflowExecution } from "@/hooks/useWorkflowExecution";
+import { useNodeChat } from "@/hooks/useNodeChat";
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
@@ -235,23 +234,11 @@ export default function WorkspaceProject() {
   const [nodeDragging, setNodeDragging] = useState(false);
   const handleDragStart = useCallback(() => setNodeDragging(true), []);
 
-  const [nodeMessages, setNodeMessages] = useState<Map<string, NodeChatMessage[]>>(
-    () => new Map()
-  );
-  const [nodeDrafts, setNodeDrafts] = useState<Map<string, string>>(
-    () => new Map()
-  );
-  // AI 正在响应的节点（用于显示"AI 思考中"）
-  const [pendingNodeIds, setPendingNodeIds] = useState<Set<string>>(
-    () => new Set()
-  );
-
-  // 操作历史（最多 HISTORY_LIMIT 条）— 见 useWorkflowHistory() 在 updateGraph 之后定义
-
-  // 工作流执行状态 — 见 useWorkflowExecution() hook（在 graphRef 之后定义）
+  // 节点对话状态（nodeMessages / nodeDrafts / pendingNodeIds）— 见 useNodeChat()
+  // 操作历史（最多 HISTORY_LIMIT 条）— 见 useWorkflowHistory()
+  // 工作流执行状态 — 见 useWorkflowExecution() hook
   // 节点最新状态：'success' | 'error' | 'idle'
 
-  const msgCounter = useRef(0);
   // 始终指向最新的 graph，让 chat 回调不需要把它列为依赖
   const graphRef = useRef(graph);
   graphRef.current = graph;
@@ -305,6 +292,16 @@ export default function WorkspaceProject() {
     clearStatuses: clearNodeStatuses,
     clearResult: clearExecutionResult,
   } = useWorkflowExecution({ graphRef });
+
+  /** 节点对话状态（hook — 抽到 useNodeChat） */
+  const {
+    nodeMessages,
+    nodeDrafts,
+    pendingNodeIds,
+    setDraft: handleDraftChange,
+    sendChat: handleSendChat,
+    abortChat: handleAbort,
+  } = useNodeChat({ graphRef, updateGraph });
 
   useEffect(() => {
     if (!id) return;
@@ -535,15 +532,7 @@ export default function WorkspaceProject() {
     [handleUpdateNode, recordNodeMove]
   );
 
-  // AbortController — 用于中断 chat 中的 AI 回复（与 workflow execution 的 abort 独立）
-  const chatAbortControllerRef = useRef<AbortController | null>(null);
-  const handleAbort = useCallback(() => {
-    chatAbortControllerRef.current?.abort();
-    chatAbortControllerRef.current = null;
-    if (activeNodeId) {
-      setPendingNodeIds((prev) => { const next = new Set(prev); next.delete(activeNodeId); return next; });
-    }
-  }, [activeNodeId]);
+  // chat abort 由 useNodeChat() 内部管理 — handleAbort 从 hook 取得
 
   // screenToFlowPosition ref — 由 WorkspaceCanvas 内部设置
   const screenToFlowPosRef = useRef<((pos: { x: number; y: number }) => { x: number; y: number }) | null>(null);
@@ -609,156 +598,7 @@ export default function WorkspaceProject() {
     };
   }, [handleAddNode]);
 
-  /** 更新某节点的草稿（输入框实时绑定） */
-  const handleDraftChange = useCallback((nodeId: string, text: string) => {
-    setNodeDrafts((prev) => {
-      const next = new Map(prev);
-      next.set(nodeId, text);
-      return next;
-    });
-  }, []);
-
-  /** 发送节点对话 */
-  const handleSendChat = useCallback(
-    async (nodeId: string, text: string, payload?: AIInputPayload) => {
-      // 1) 用户消息入栈
-      msgCounter.current += 1;
-      const userMsg: NodeChatMessage = {
-        id: `msg-${Date.now()}-${msgCounter.current}`,
-        role: "user",
-        content: text,
-      };
-      setNodeMessages((prev) => {
-        const next = new Map(prev);
-        next.set(nodeId, [...(next.get(nodeId) ?? []), userMsg]);
-        return next;
-      });
-      // 2) 清空草稿
-      setNodeDrafts((prev) => {
-        const next = new Map(prev);
-        next.set(nodeId, "");
-        return next;
-      });
-      // 3) 标记 pending
-      setPendingNodeIds((prev) => {
-        const next = new Set(prev);
-        next.add(nodeId);
-        return next;
-      });
-
-      // 4) 创建 AbortController
-      const controller = new AbortController();
-      chatAbortControllerRef.current = controller;
-
-      // 5) 取节点上下文
-      const node = graphRef.current.nodes.find((n) => n.id === nodeId);
-
-      // 6) 组装 system 上下文 — 把 mentions/attachments 注入提示
-      const mentionLine =
-        payload && payload.mentions.length
-          ? `\n@提及：${payload.mentions.map((m) => `${m.display}(${m.id})`).join("、")}`
-          : "";
-      const attachLine =
-        payload && payload.attachments.length
-          ? `\n附件：${payload.attachments
-              .map((a) => `${a.file.name}(${a.type})`)
-              .join("、")}`
-          : "";
-
-      // 6) 调 LLM — 区分图片节点（文生图/图生图）和文本节点（对话）
-      let aiContent: string = '';
-      let generatedImageDataUrl: string | null = null;
-      const currentModel = llm.getCurrentModel();
-      const isImageNode = node?.type === 'image';
-
-      if (!currentModel) {
-        aiContent = "请先选择 AI 模型";
-      } else {
-        try {
-          if (isImageNode) {
-            // 通用上游上下文采集
-            const upstreamCtx = collectUpstreamContext(graphRef.current, nodeId);
-            // 图片节点提示词 = 输入框文字 + 上游文本节点内容（否则会丢失详细提示词）
-            const upstreamTexts = upstreamCtx.texts.map((t) => t.content).join('\n');
-            const prompt = [text.trim(), upstreamTexts].filter(Boolean).join('\n');
-            // 图片节点 — 图生图（有参考图）或文生图
-            const imgRes = await llm.generateImage({
-              model: currentModel.model.id,
-              prompt: prompt || '生成一张图片',
-              size: "1024x1024",
-              image: upstreamCtx.images[0]?.src,
-              signal: controller.signal,
-            });
-            generatedImageDataUrl = imgRes.imageDataUrl ?? imgRes.imageUrl;
-            aiContent = generatedImageDataUrl ? "图片已生成" : "图片生成失败";
-          } else {
-            // 文本节点 — 对话（含上游上下文）
-            const upstreamCtx = collectUpstreamContext(graphRef.current, nodeId);
-            const upstreamPrompt = contextToPrompt(upstreamCtx);
-            // 文本/文本生成节点：直接输出内容本身，避免 AI 回答口吻与客套语
-            const nodeInstruction =
-              node?.type === 'text' || node?.type === 'text-gen'
-                ? '你是文本生成节点。请直接输出用户需要的内容本身，不要添加任何解释、称呼或客套语（如"好的""以下是""我来为您"等），不要复述或转述用户问题；可使用 Markdown（标题/加粗/列表）排版。'
-                : '你是 TPS 交通规划 AI 工作流系统的助手。';
-            const messages: LLMMessage[] = [
-              {
-                role: "system",
-                content: `${nodeInstruction}\n节点：${node?.title ?? nodeId} (${node?.type ?? "未知"})\n参数：${JSON.stringify(node?.params ?? {})}${mentionLine}${attachLine}${upstreamPrompt ? `\n${upstreamPrompt}` : ''}\n用中文简洁回答，内容精炼。`,
-              },
-              { role: "user", content: text },
-            ];
-            const res = await llm.complete({
-              model: currentModel.model.id,
-              messages,
-              maxTokens: 512,
-              signal: controller.signal,
-            });
-            aiContent = res.content;
-          }
-        } catch (err) {
-          if ((err as Error)?.name === 'AbortError') {
-            aiContent = '已停止生成';
-          } else {
-            aiContent = `AI 回复失败：${err instanceof Error ? err.message : "未知错误"}`;
-          }
-        }
-      }
-
-      // 7) AI 消息入栈
-      msgCounter.current += 1;
-      const aiMsg: NodeChatMessage = {
-        id: `msg-${Date.now()}-${msgCounter.current}`,
-        role: "ai",
-        content: aiContent,
-      };
-      setNodeMessages((prev) => {
-        const next = new Map(prev);
-        next.set(nodeId, [...(next.get(nodeId) ?? []), aiMsg]);
-        return next;
-      });
-      // 7) 取消 pending
-      setPendingNodeIds((prev) => {
-        const next = new Set(prev);
-        next.delete(nodeId);
-        return next;
-      });
-      // 8) 更新节点内容为 AI 回复（图片节点显示生成图片）
-      updateGraph((prev) => ({
-        ...prev,
-        nodes: prev.nodes.map((n) =>
-          n.id === nodeId
-            ? {
-                ...n,
-                params: isImageNode && generatedImageDataUrl
-                  ? { ...n.params, src: generatedImageDataUrl, content: aiContent }
-                  : { ...n.params, content: aiContent },
-              }
-            : n
-        ),
-      }));
-    },
-    []
-  );
+  /** 节点草稿 / 发送 / 中止 — 由 useNodeChat() hook 提供 */
 
   /* ---- 连线处理（带历史） ---- */
   const handleConnect = useCallback(
