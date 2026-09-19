@@ -39,6 +39,8 @@ export interface NodeEditorData extends Record<string, unknown> {
   onDraftChange: (text: string) => void;
   onSend: () => void;
   onWidthChange: (width: number) => void;
+  /** 地图节点专用 — 触发跳转到全屏地图页 */
+  onMaximize?: () => void;
 }
 
 export interface WorkflowCanvasProps {
@@ -74,6 +76,8 @@ export interface WorkflowCanvasProps {
   attachmentAbove?: React.ReactNode;
   attachmentDragging?: boolean;
   readOnly?: boolean;
+  /** 地图节点放大回调 — 跳转 /app/map */
+  onMaximizeNode?: (nodeId: string) => void;
 }
 
 export const WorkflowCanvas = memo(function WorkflowCanvas({
@@ -102,6 +106,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
   attachmentAbove,
   attachmentDragging,
   readOnly = false,
+  onMaximizeNode,
 }: WorkflowCanvasProps) {
   const nodes = useMemo(
     () =>
@@ -133,6 +138,10 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
             onUpdateNode?.(n.id, {
               params: { ...n.params, width },
             }),
+          onMaximize:
+            n.type === 'map' || n.type === 'map-data'
+              ? () => onMaximizeNode?.(n.id)
+              : undefined,
         };
         const nodeWidth = (n.params.width as number | undefined) ?? 325;
         return {
@@ -144,7 +153,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
           data,
         };
       }),
-    [graph.nodes, activeNodeId, messages, drafts, pendingNodeIds, onUpdateNode, onSendChat, onDraftChange]
+    [graph.nodes, activeNodeId, messages, drafts, pendingNodeIds, onUpdateNode, onSendChat, onDraftChange, onMaximizeNode]
   );
 
   const edges = useMemo(
@@ -280,7 +289,9 @@ function FileNodeWrapper(props: { data: NodeEditorData }) {
 }
 
 function MapNodeWrapper(props: { data: NodeEditorData }) {
-  return <MapNode {...props.data} />;
+  // 提取 onMaximize 后从 data 中删除（xyflow 不允许 props.data 含未知字段警告）
+  const { onMaximize, ...rest } = props.data;
+  return <MapNode {...rest} onMaximize={onMaximize} />;
 }
 
 const GENERIC_ICONS: Record<string, { icon: string; color: string; label: string }> = {

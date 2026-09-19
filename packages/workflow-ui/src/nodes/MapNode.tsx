@@ -1,5 +1,6 @@
 import { memo, useCallback } from 'react';
 import { Handle, Position, NodeResizeControl } from '@xyflow/react';
+import { Maximize2 } from 'lucide-react';
 
 interface MapNodeProps {
   title: string;
@@ -9,13 +10,15 @@ interface MapNodeProps {
   pending?: boolean;
   onWidthChange: (w: number) => void;
   onContentChange: (v: string) => void;
+  /** 双击节点触发（跳转到全屏地图） */
+  onMaximize?: () => void;
 }
 
 const MIN_SIZE = 200;
 const MAX_SIZE = 800;
 
 function MapNodeImpl(props: MapNodeProps) {
-  const { title, params, active, pending, onWidthChange } = props;
+  const { title, params, active, pending, onWidthChange, onMaximize } = props;
   const nodeWidth = (params.width as number) ?? 325;
   const layers = (params.layers as unknown[]) ?? [];
 
@@ -38,7 +41,33 @@ function MapNodeImpl(props: MapNodeProps) {
       <NodeResizeControl position="bottom-right" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="br" /></NodeResizeControl>
       <Handle type="source" position={Position.Right} id="r" className="node-handle-area node-handle-area-right"><div className="node-handle-plus node-handle-plus-right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14" /><path d="M5 12h14" /></svg></div></Handle>
       <Handle type="target" position={Position.Left} id="l" className="!w-0 !h-0 !min-w-0 !min-h-0 !bg-transparent !border-0 !opacity-0 !pointer-events-none" />
-      <div className="flex items-center justify-center h-full overflow-hidden relative z-10 rounded-[11px]" style={{ background: 'linear-gradient(135deg, #1a365d 0%, #2d3748 100%)' }}>
+      {/* 放大按钮 — hover/active 时浮现，点击触发 onMaximize */}
+      {onMaximize && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onMaximize();
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+          aria-label="放大到全屏地图"
+          title="放大到全屏地图"
+          data-testid="map-node-maximize"
+          className={`absolute top-2 right-2 z-30 p-1.5 rounded-md bg-background/90 hover:bg-background text-foreground border border-border shadow-elevation-1 transition-opacity duration-base ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+        </button>
+      )}
+      <div
+        className="flex items-center justify-center h-full overflow-hidden relative z-10 rounded-[11px] cursor-pointer"
+        style={{ background: 'linear-gradient(135deg, #1a365d 0%, #2d3748 100%)' }}
+        onDoubleClick={(e) => {
+          if (onMaximize) {
+            e.stopPropagation();
+            onMaximize();
+          }
+        }}
+      >
         {/* 简化的地图占位 */}
         <div className="absolute inset-0 opacity-20" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'40\' height=\'40\' viewBox=\'0 0 40 40\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cpath d=\'M0 20h40M20 0v40\' stroke=\'%23fff\' stroke-width=\'0.5\' opacity=\'0.3\'/%3E%3C/svg%3E")' }} />
         <div className="flex flex-col items-center gap-1 text-white/70 z-10">

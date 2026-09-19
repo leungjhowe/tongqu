@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useParams, useLocation } from "react-router-dom";
+import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { ReactFlowProvider, type NodeChange, useReactFlow } from "@xyflow/react";
 import {
   WorkflowCanvas,
@@ -113,6 +113,7 @@ function WorkspaceCanvas(props: {
   screenToFlowPosRef: React.MutableRefObject<((pos: { x: number; y: number }) => { x: number; y: number }) | null>;
   /** 父组件注册的 focus 回调 */
   focusNodeRef: React.MutableRefObject<((nodeId: string) => void) | null>;
+  onMaximizeNode?: (nodeId: string) => void;
 }) {
   const {
     graph,
@@ -139,6 +140,7 @@ function WorkspaceCanvas(props: {
     onAbort,
     screenToFlowPosRef,
     focusNodeRef,
+    onMaximizeNode,
   } = props;
 
   const rf = useReactFlow();
@@ -183,6 +185,7 @@ function WorkspaceCanvas(props: {
       onUpdateNode={onUpdateNode}
       onDraftChange={onDraftChange}
       onSendChat={onSendChat}
+      onMaximizeNode={onMaximizeNode}
       attachmentDragging={nodeDragging}
       attachmentAbove={
         activeNodeId ? (() => {
@@ -271,6 +274,7 @@ function WorkspaceCanvas(props: {
 export default function WorkspaceProject() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
+  const navigate = useNavigate();
   // 从模板创建时，路由 state 携带初始图（优先级高于持久化 graph_data）
   const initialGraphFromTemplate = location.state?.initialGraph as
     | WorkflowGraph
@@ -454,6 +458,28 @@ export default function WorkspaceProject() {
       }));
     },
     [updateGraph]
+  );
+
+  /** 双击地图节点 / 点放大按钮 → 跳转到全屏地图页，带上节点上下文 */
+  const handleMaximizeNode = useCallback(
+    (nodeId: string) => {
+      const node = graphRef.current.nodes.find((n) => n.id === nodeId);
+      if (!node) return;
+      // 把节点当前 layers/center/zoom/title 透传到 MapPage
+      navigate("/app/map", {
+        state: {
+          source: "workspace",
+          projectId: id,
+          nodeId: node.id,
+          nodeTitle: node.title,
+          nodeType: node.type,
+          layers: (node.params.layers as unknown[]) ?? [],
+          center: (node.params.center as [number, number] | undefined) ?? undefined,
+          zoom: (node.params.zoom as number | undefined) ?? undefined,
+        },
+      });
+    },
+    [id, navigate],
   );
 
   /** 从左侧工具栏新增节点 */
@@ -1044,6 +1070,7 @@ export default function WorkspaceProject() {
             onAbort={handleAbort}
             screenToFlowPosRef={screenToFlowPosRef}
             focusNodeRef={focusNodeRef}
+            onMaximizeNode={handleMaximizeNode}
           />
         </div>
       </ReactFlowProvider>
