@@ -37,6 +37,9 @@ jobs:
       - name: Lint (TypeScript strict check)
         run: pnpm -r --filter @tongqu/* lint
 
+      - name: Run desktop unit tests (vitest)
+        run: pnpm --filter @tongqu/desktop test
+
       - name: Build all packages
         run: pnpm -r --filter @tongqu/* build
 
