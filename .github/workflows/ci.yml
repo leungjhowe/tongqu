@@ -34,8 +34,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: TypeScript strict check (noUnusedLocals + noUnusedParameters)
-        run: pnpm -r --filter @tongqu/* exec tsc --noEmit --noUnusedLocals --noUnusedParameters
+      - name: Lint (TypeScript strict check)
+        run: pnpm -r --filter @tongqu/* lint
 
       - name: Build all packages
         run: pnpm -r --filter @tongqu/* build
