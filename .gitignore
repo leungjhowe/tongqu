@@ -28,8 +28,8 @@ apps/**/src/**/*.d.ts
 *.log
 Thumbs.db
 .idea/
-.vscode/
 .playwright-mcp/
+# .vscode/ 入仓（团队协作配置）— 见 .vscode/README.md
 
 # Env
 .env

@@ -1,0 +1,26 @@
+{
+  // 推荐安装（按用途分组）
+  "recommendations": [
+    // ─── 核心 ────────────────────────────────────────────────────
+    "editorconfig.editorconfig",
+    "esbenp.prettier-vscode",
+
+    // ─── TypeScript / React ───────────────────────────────────────
+    "dbaeumer.vscode-eslint",
+
+    // ─── 样式（UnoCSS / SCSS） ────────────────────────────────────
+    "unocss.unocss",
+    "bradlc.vscode-tailwindcss",
+
+    // ─── 工具 / 体验 ──────────────────────────────────────────────
+    "ms-playwright.playwright",
+    "tauri-apps.tauri-vscode",
+    "eamodio.gitlens"
+  ],
+
+  // 不推荐 / 已知冲突
+  "unwantedRecommendations": [
+    "hookyqr.beautify",
+    "ms-vscode.csharp"
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  // ────────────────────────────────────────────────────────────────────
+  // 文件 / 编辑器
+  // ────────────────────────────────────────────────────────────────────
+  // 统一编码为 UTF-8（与 .editorconfig 一致）
+  "files.encoding": "utf8",
+  // 统一换行符为 LF（与 .editorconfig 一致；Windows 用户也会被强制）
+  "files.eol": "\n",
+  // 删尾空格（trim）
+  "files.trimTrailingWhitespace": true,
+  // 保存时自动按 .editorconfig 重新格式化
+  "editor.formatOnSave": true,
+  // 保存时按 .editorconfig 应用 indent
+  "editor.detectIndentation": false,
+  "editor.tabSize": 2,
+  "editor.insertSpaces": true,
+  // 默认行尾留一个空行
+  "files.insertFinalNewline": true,
+  // 默认排除（与 .gitignore 互不冲突 — .gitignore 控制 git，files.exclude 控制 IDE）
+  "files.exclude": {
+    "**/.tsbuildinfo": true,
+    "**/dist": true,
+    "**/target": true,
+    "**/.turbo": true
+  },
+  "search.exclude": {
+    "**/dist": true,
+    "**/target": true,
+    "**/node_modules": true,
+    "**/.tsbuildinfo": true,
+    "pnpm-lock.yaml": true
+  },
+
+  // ────────────────────────────────────────────────────────────────────
+  // TypeScript
+  // ────────────────────────────────────────────────────────────────────
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "typescript.enablePromptCompletions": true,
+  // 让 TypeScript 用项目自带版本，而非 VSCode 默认
+  "typescript.preferences.importModuleSpecifier": "non-relative",
+
+  // ────────────────────────────────────────────────────────────────────
+  // ESLint / 静态检查
+  // ────────────────────────────────────────────────────────────────────
+  // 项目没装 ESLint，所以禁用内置 JS/TS 校验避免误报
+  "javascript.implicitProjectConfig.checkTypes": false,
+  "javascript.validate.enable": false,
+  "typescript.validate.enable": true,
+  // 开启 TS 5+ 的 inlay hints（参数 / 返回值提示）
+  "typescript.inlayHints.functionLikeReturnTypes.enabled": true,
+  "typescript.inlayHints.parameterNames.enabled": "literals",
+
+  // ────────────────────────────────────────────────────────────────────
+  // SCSS / UnoCSS / Tailwind
+  // ────────────────────────────────────────────────────────────────────
+  // 用 Tailwind IntelliSense 也覆盖 UnoCSS 的 preset-uno 工具类
+  "tailwindCSS.experimental.classRegex": [
+    ["clsx\\(([^)]*)\\)", "[\"'`]([^\"`'\\s,]+)[\"'`]"],
+    ["className=[\"']([^\"']*)[\"']", "([\\w-:\\/]+)"]
+  ],
+  // SCSS 引用解析
+  "css.lint.unknownAtRules": "ignore",
+
+  // ────────────────────────────────────────────────────────────────────
+  // 文件关联（让 Flow / Tauri 文件有合适 icon）
+  // ────────────────────────────────────────────────────────────────────
+  "files.associations": {
+    "*.css": "css",
+    "*.scss": "scss",
+    "*.geojson": "jsonc"
+  },
+
+  // ────────────────────────────────────────────────────────────────────
+  // 内置终端
+  // ────────────────────────────────────────────────────────────────────
+  "terminal.integrated.defaultProfile.windows": "PowerShell",
+  "terminal.integrated.profiles.windows": {
+    "PowerShell": {
+      "source": "PowerShell",
+      "args": ["-NoLogo"]
+    }
+  },
+
+  // ────────────────────────────────────────────────────────────────────
+  // 信任
+  // ────────────────────────────────────────────────────────────────────
+  // 启用 workspace trust（防止恶意仓库自动执行代码）
+  "security.workspace.trust.enabled": true
+}
