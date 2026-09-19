@@ -1,5 +1,9 @@
 import type { WorkflowGraph } from '@tongqu/workflow-core';
-import type { LLMProvider } from './providers';
+import type { LLMRequest, LLMResponse } from './providers';
+
+export interface LLMProvider {
+  complete(req: LLMRequest): Promise<LLMResponse>;
+}
 
 export interface CompileRequest {
   naturalLanguage: string;
@@ -32,8 +36,7 @@ export function createLLMCompiler(provider: LLMProvider): WorkflowCompiler {
         { role: 'user' as const, content: req.naturalLanguage },
       ];
       const res = await provider.complete({
-        provider: 'claude',
-        model: 'claude-sonnet',
+        model: 'claude-sonnet-4-20250514',
         messages,
       });
       // Naive parse — real impl would validate with zod.
