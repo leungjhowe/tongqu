@@ -9,15 +9,19 @@ export default function Header() {
   const navigate = useNavigate();
 
   return (
-    <header className="relative z-20 h-20 flex-shrink-0 w-full flex items-center justify-between gap-4 px-6">
-      <Logo onClick={() => {
-        setActiveNav("home");
-        navigate("/app/home");
-      }} />
-      <div className="flex-1 flex justify-center">
+    <header className="absolute top-0 left-0 right-0 z-20 h-20 w-full flex items-center justify-between gap-4 px-6 pointer-events-none">
+      <div className="pointer-events-auto">
+        <Logo onClick={() => {
+          setActiveNav("home");
+          navigate("/app/home");
+        }} />
+      </div>
+      <div className="flex-1 flex justify-center pointer-events-auto">
         <NavRail />
       </div>
-      <UserMenu />
+      <div className="pointer-events-auto">
+        <UserMenu />
+      </div>
     </header>
   );
 }

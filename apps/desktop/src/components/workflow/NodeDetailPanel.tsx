@@ -34,17 +34,41 @@ const TYPE_META: Record<
   { label: string; cls: string }
 > = {
   data: { label: "数据", cls: "text-primary border-primary/30 bg-primary/10" },
-  transform: {
-    label: "变换",
-    cls: "text-ring border-ring/30 bg-ring/10",
-  },
-  output: {
-    label: "输出",
-    cls: "text-destructive border-destructive/30 bg-destructive/10",
-  },
+  text: { label: "文本", cls: "text-primary border-primary/30 bg-primary/10" },
+  "text-gen": { label: "AI文本", cls: "text-primary border-primary/30 bg-primary/10" },
+  transform: { label: "变换", cls: "text-ring border-ring/30 bg-ring/10" },
+  output: { label: "输出", cls: "text-destructive border-destructive/30 bg-destructive/10" },
+  image: { label: "图片", cls: "text-warning border-warning/30 bg-warning/10" },
+  file: { label: "文件", cls: "text-cyan-500 border-cyan-500/30 bg-cyan-500/10" },
+  "map-data": { label: "地图数据", cls: "text-emerald-500 border-emerald-500/30 bg-emerald-500/10" },
+  sensor: { label: "传感器", cls: "text-red-500 border-red-500/30 bg-red-500/10" },
+  template: { label: "模板", cls: "text-slate-500 border-slate-500/30 bg-slate-500/10" },
+  filter: { label: "过滤", cls: "text-pink-500 border-pink-500/30 bg-pink-500/10" },
+  aggregate: { label: "聚合", cls: "text-pink-500 border-pink-500/30 bg-pink-500/10" },
+  spatial: { label: "空间", cls: "text-emerald-600 border-emerald-600/30 bg-emerald-600/10" },
+  convert: { label: "转换", cls: "text-teal-500 border-teal-500/30 bg-teal-500/10" },
+  statistics: { label: "统计", cls: "text-orange-500 border-orange-500/30 bg-orange-500/10" },
+  merge: { label: "合并", cls: "text-violet-500 border-violet-500/30 bg-violet-500/10" },
+  "image-ai": { label: "图像AI", cls: "text-amber-500 border-amber-500/30 bg-amber-500/10" },
+  "spatial-ai": { label: "空间AI", cls: "text-emerald-600 border-emerald-600/30 bg-emerald-600/10" },
+  predict: { label: "预测", cls: "text-purple-600 border-purple-600/30 bg-purple-600/10" },
+  "export-file": { label: "导出", cls: "text-green-500 border-green-500/30 bg-green-500/10" },
+  "export-ppt": { label: "PPT", cls: "text-green-500 border-green-500/30 bg-green-500/10" },
+  "export-json": { label: "JSON", cls: "text-green-500 border-green-500/30 bg-green-500/10" },
+  report: { label: "报告", cls: "text-green-500 border-green-500/30 bg-green-500/10" },
+  map: { label: "地图", cls: "text-emerald-500 border-emerald-500/30 bg-emerald-500/10" },
+  chart: { label: "图表", cls: "text-violet-500 border-violet-500/30 bg-violet-500/10" },
+  table: { label: "表格", cls: "text-indigo-500 border-indigo-500/30 bg-indigo-500/10" },
+  "3d-viewer": { label: "3D", cls: "text-emerald-500 border-emerald-500/30 bg-emerald-500/10" },
 };
 
-const TYPE_ORDER: WorkflowNode["type"][] = ["data", "transform", "output"];
+const TYPE_ORDER: WorkflowNode["type"][] = [
+  "data", "text", "text-gen", "transform", "output", "image", "file",
+  "map-data", "sensor", "template", "filter", "aggregate", "spatial",
+  "convert", "statistics", "merge", "image-ai", "spatial-ai", "predict",
+  "export-file", "export-ppt", "export-json", "report", "map", "chart",
+  "table", "3d-viewer",
+];
 
 function NodeTypeTag({ type }: { type: WorkflowNode["type"] }) {
   const meta = TYPE_META[type];
@@ -471,7 +495,7 @@ export default function NodeDetailPanel({
             />
             <Button
               type="button"
-              variant="default"
+              variant="primary"
               size="icon"
               disabled={!draft.trim()}
               onClick={handleSend}

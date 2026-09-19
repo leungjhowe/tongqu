@@ -22,6 +22,7 @@ function relativeTime(iso: Date | number | string | null): string {
 
 export default function ProjectCapsule({ project, onOpen }: ProjectCapsuleProps) {
   const bg = `hsl(${project.thumbnailHue} 70% 35%)`;
+  const hasThumb = !!project.thumbnailData;
   return (
     <button
       type="button"
@@ -33,10 +34,19 @@ export default function ProjectCapsule({ project, onOpen }: ProjectCapsuleProps)
       <div className="flex flex-col h-full">
         <span
           className="flex-1 flex items-center justify-center group-hover:brightness-110 transition-[filter] duration-base"
-          style={{ background: bg }}
+          style={hasThumb ? undefined : { background: bg }}
           aria-hidden
         >
-          <FolderOpen className="w-8 h-8 text-white/85" />
+          {hasThumb ? (
+            <img
+              src={project.thumbnailData!}
+              alt=""
+              className="w-full h-full object-cover"
+              draggable={false}
+            />
+          ) : (
+            <FolderOpen className="w-8 h-8 text-white/85" />
+          )}
         </span>
         <span className="flex flex-col gap-0.5 px-3 py-2 min-h-[60px]">
           <span className="text-body font-medium text-foreground truncate">

@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect } from "react";
-import { Plus, Search, Archive, Layout, History, Type } from "lucide-react";
+import { Plus, Search, Archive, Layout, History, Type, Download, Image, FileText, Map, Filter, BarChart3, ArrowRightLeft, FileDown, Table } from "lucide-react";
 import type { WorkflowNode } from "@tongqu/workflow-core";
+import SearchPanel from "./SearchPanel";
+import HistoryPanel from "./HistoryPanel";
+import type { HistoryEntry } from "./HistoryPanel";
+import ExportFlyout from "./ExportFlyout";
 
 /** 可添加的节点类型定义 */
 interface NodeTypeDef {
@@ -12,10 +16,35 @@ interface NodeTypeDef {
 
 const NODE_TYPES: NodeTypeDef[] = [
   { type: "data", title: "文本节点", icon: Type, description: "纯文本数据" },
+  { type: "text", title: "AI 文本", icon: Type, description: "AI 生成文本" },
+  { type: "image", title: "图片节点", icon: Image, description: "上传/预览图片" },
+  { type: "file", title: "文件节点", icon: FileText, description: "Excel/PPT/CAD" },
+  { type: "map-data", title: "地图数据", icon: Map, description: "GeoJSON/瓦片" },
+  { type: "convert", title: "格式转换", icon: ArrowRightLeft, description: "CSV/JSON 互转" },
+  { type: "filter", title: "数据过滤", icon: Filter, description: "条件筛选" },
+  { type: "aggregate", title: "数据聚合", icon: BarChart3, description: "分组统计" },
+  { type: "export-file", title: "文件导出", icon: FileDown, description: "导出数据" },
+  { type: "map", title: "地图视图", icon: Map, description: "可视化地图" },
+  { type: "chart", title: "图表视图", icon: BarChart3, description: "数据图表" },
+  { type: "table", title: "表格视图", icon: Table, description: "数据表格" },
 ];
 
-interface WorkflowToolbarProps {
+export interface WorkflowToolbarProps {
   onAddNode: (type: WorkflowNode["type"]) => void;
+  /** 当前画布上的所有节点 — 给搜索面板用 */
+  nodes: WorkflowNode[];
+  /** 选中节点后回调（父组件负责 focus + 飞到该节点） */
+  onSelectNode: (nodeId: string) => void;
+  /** 操作历史 */
+  history: HistoryEntry[];
+  /** 恢复历史条目 */
+  onRestoreHistory: (entry: HistoryEntry) => void;
+  /** 清空历史 */
+  onClearHistory: () => void;
+  /** 当前工作流图 — 给导出用 */
+  graphName?: string;
+  /** 触发导出 */
+  onExport?: (format: "json" | "png" | "both") => void;
 }
 
 /** 左侧胶囊工具栏单项 — 用 onMouseEnter/Leave + close delay，
@@ -67,7 +96,7 @@ function ToolItem({
         <Icon className="w-3.5 h-3.5" />
       </button>
 
-      {/* 标签 — 悬停时在右侧显示 */}
+      {/* 标签 — 悬停时在右侧显示（仅无 children 时显示 tooltip） */}
       {open && !children && (
         <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 pointer-events-none z-tooltip">
           <span className="whitespace-nowrap px-2 py-1 rounded text-caption bg-popover text-popover-foreground border border-border shadow-elevation-2">
@@ -124,7 +153,16 @@ function NodeTypeList({
   );
 }
 
-export default function WorkflowToolbar({ onAddNode }: WorkflowToolbarProps) {
+export default function WorkflowToolbar({
+  onAddNode,
+  nodes,
+  onSelectNode,
+  history,
+  onRestoreHistory,
+  onClearHistory,
+  graphName,
+  onExport,
+}: WorkflowToolbarProps) {
   return (
     /* 胶囊工具栏 — 浮在画布上方，圆角高矩形 */
     <div className="flex flex-col items-center gap-2.5 py-4 px-2 rounded-2xl bg-card/80 backdrop-blur-md border border-border shadow-elevation-2">
@@ -141,11 +179,31 @@ export default function WorkflowToolbar({ onAddNode }: WorkflowToolbarProps) {
       {/* 分隔线 */}
       <div className="w-5 h-px bg-border my-0.5" />
 
-      {/* 其他菜单项（占位 — 先只加菜单壳） */}
-      <ToolItem key="search" icon={Search} label="节点搜索" />
+      {/* 节点搜索 — hover 显示搜索面板 */}
+      <ToolItem key="search" icon={Search} label="节点搜索">
+        <SearchPanel
+          nodes={nodes}
+          onSelectNode={onSelectNode}
+        />
+      </ToolItem>
+
+      {/* 其他菜单项（占位） */}
       <ToolItem key="assets" icon={Archive} label="资产" />
       <ToolItem key="templates" icon={Layout} label="模板" />
-      <ToolItem key="history" icon={History} label="历史" />
+
+      {/* 历史 — hover 显示历史面板 */}
+      <ToolItem key="history" icon={History} label="历史">
+        <HistoryPanel
+          history={history}
+          onRestore={onRestoreHistory}
+          onClear={onClearHistory}
+        />
+      </ToolItem>
+
+      {/* 导出 — hover 显示导出选项 */}
+      <ToolItem key="export" icon={Download} label="导出">
+        <ExportFlyout graphName={graphName} onExport={onExport} />
+      </ToolItem>
     </div>
   );
 }

@@ -3,6 +3,8 @@ import { useAuthStore } from "@/stores/authStore";
 import Login from "@/pages/Login";
 import AppShell from "@/pages/AppShell";
 import WorkspaceProject from "@/pages/WorkspaceProject";
+import AssetsPage from "@/pages/AssetsPage";
+import TemplatesPage from "@/pages/TemplatesPage";
 import { DashboardHome, WorkspacePage, ComingSoon } from "@/components/shell";
 
 /** 路由守卫：未登录跳 /login */
@@ -32,8 +34,8 @@ export function AppRouter() {
           <Route path="home" element={<DashboardHome />} />
           <Route path="workspace" element={<WorkspacePage />} />
           <Route path="workspace/:id" element={<WorkspaceProject />} />
-          <Route path="assets" element={<PlaceholderPage title="资产" />} />
-          <Route path="templates" element={<PlaceholderPage title="模板" />} />
+          <Route path="assets" element={<AssetsPage />} />
+          <Route path="templates" element={<TemplatesPage />} />
         </Route>
       </Route>
       <Route path="/" element={<RootRedirect />} />

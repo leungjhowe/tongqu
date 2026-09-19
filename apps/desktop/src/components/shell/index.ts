@@ -13,3 +13,4 @@ export { default as DashboardHome } from "./DashboardHome";
 export { default as WorkspacePage } from "./WorkspacePage";
 export { default as NewProjectModal } from "./NewProjectModal";
 export { default as ComingSoon } from "./ComingSoon";
+export { default as SettingsModal } from "./SettingsModal";

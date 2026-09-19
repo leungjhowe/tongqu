@@ -3,12 +3,14 @@ import { useNavigate } from "react-router-dom";
 import { Capsule } from "@tongqu/ui";
 import { User as UserIcon, Settings, LogOut } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
+import SettingsModal from "./SettingsModal";
 
 export default function UserMenu() {
   const username = useAuthStore((s) => s.user?.username);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -29,6 +31,7 @@ export default function UserMenu() {
   };
 
   return (
+    <>
     <div className="relative" ref={menuRef}>
       <Capsule
         as="button"
@@ -57,7 +60,7 @@ export default function UserMenu() {
             role="menuitem"
             onClick={() => {
               setOpen(false);
-              // 设置页路由未启用，先静默关闭
+              setShowSettings(true);
             }}
             className="w-full flex items-center gap-2 px-3 py-1.5 text-body text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-fast"
           >
@@ -76,5 +79,7 @@ export default function UserMenu() {
         </div>
       )}
     </div>
+    <SettingsModal open={showSettings} onClose={() => setShowSettings(false)} />
+    </>
   );
 }

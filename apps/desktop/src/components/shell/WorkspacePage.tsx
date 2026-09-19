@@ -127,6 +127,7 @@ export default function WorkspacePage() {
             {filtered.map((p, i) => {
               const bg = `hsl(${p.thumbnailHue} 70% 35%)`;
               const isEditing = editingId === p.id;
+              const hasThumb = !!p.thumbnailData;
 
               return (
                 <div
@@ -137,7 +138,7 @@ export default function WorkspacePage() {
                     animationDelay: `${i * 45}ms`,
                   }}
                 >
-                  {/* 顶部色块 */}
+                  {/* 顶部色块 / 缩略图 */}
                   <button
                     type="button"
                     onClick={() => {
@@ -146,11 +147,20 @@ export default function WorkspacePage() {
                         setEditingName(p.name);
                       }
                     }}
-                    className="relative flex-1 flex items-center justify-center group-hover:brightness-110 transition-[filter] duration-slow"
-                    style={{ background: bg }}
+                    className="relative flex-1 flex items-center justify-center group-hover:brightness-110 transition-[filter] duration-slow overflow-hidden"
+                    style={hasThumb ? undefined : { background: bg }}
                     aria-label={`打开 ${p.name}`}
                   >
-                    <FolderOpen className="w-8 h-8 text-white/80 group-hover:scale-110 transition-transform duration-slow" />
+                    {hasThumb ? (
+                      <img
+                        src={p.thumbnailData!}
+                        alt=""
+                        className="w-full h-full object-cover"
+                        draggable={false}
+                      />
+                    ) : (
+                      <FolderOpen className="w-8 h-8 text-white/80 group-hover:scale-110 transition-transform duration-slow" />
+                    )}
 
                     {/* Hover 时浮现的操作 */}
                     <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
