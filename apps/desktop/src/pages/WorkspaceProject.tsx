@@ -34,6 +34,8 @@ import {
 } from "@tongqu/export-core";
 import WorkflowToolbar from "@/components/workflow/WorkflowToolbar";
 import GlobalChatBar from "@/components/workflow/GlobalChatBar";
+import RunStatusToolbar from "@/components/workflow/RunStatusToolbar";
+import ExecutionLogPanel from "@/components/workflow/ExecutionLogPanel";
 import type { HistoryEntry } from "@/components/workflow/HistoryPanel";
 
 /** 空工作流图（初始状态）。 */
@@ -1054,44 +1056,13 @@ export default function WorkspaceProject() {
   return (
     <main className="h-full w-full flex flex-col min-h-0 bg-background relative">
       {/* 顶部工具栏条：运行按钮 + 状态 */}
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-floating flex items-center gap-2 px-3 py-1.5 rounded-full bg-card/90 backdrop-blur-md border border-border shadow-elevation-2">
-        <button
-          type="button"
-          onClick={handleRunWorkflow}
-          disabled={executing}
-          className="flex items-center gap-1.5 px-3 py-1 rounded-full text-caption font-medium text-primary-foreground bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-base"
-        >
-          {executing ? (
-            <>
-              <span className="inline-block w-2 h-2 rounded-full bg-primary-foreground animate-pulse" />
-              执行中…
-            </>
-          ) : (
-            <>
-              <span className="text-xs">▶</span>
-              运行
-            </>
-          )}
-        </button>
-        {executionResult && (
-          <span className="text-micro text-muted-foreground">
-            完成 {executionResult.durationMs.toFixed(0)}ms ·
-            {executionResult.logs.filter((l) => l.level === 'error').length} 错误 ·
-            {executionResult.logs.filter((l) => l.level === 'info').length} 节点
-          </span>
-        )}
-        {Object.keys(nodeStatuses).length > 0 && (
-          <button
-            type="button"
-            onClick={() => setNodeStatuses({})}
-            className="text-micro text-muted-foreground hover:text-foreground px-2 py-0.5 rounded-full hover:bg-secondary transition-colors"
-            title="清除节点状态高亮"
-            data-testid="clear-node-statuses"
-          >
-            清除状态
-          </button>
-        )}
-      </div>
+      <RunStatusToolbar
+        executing={executing}
+        executionResult={executionResult}
+        hasNodeStatuses={Object.keys(nodeStatuses).length > 0}
+        onRun={handleRunWorkflow}
+        onClearStatuses={() => setNodeStatuses({})}
+      />
 
       {/* 漂浮胶囊工具栏 */}
       <div className="absolute left-4 top-1/2 -translate-y-1/2 z-floating">
@@ -1156,44 +1127,13 @@ export default function WorkspaceProject() {
 
       {/* 执行日志面板 — 底部浮层 */}
       {executionResult && (
-        <div className="absolute bottom-4 right-4 z-floating max-w-md w-80 rounded-lg border border-border bg-card/95 backdrop-blur-md shadow-elevation-2 overflow-hidden">
-          <div className="px-3 py-2 flex items-center justify-between border-b border-border">
-            <span className="text-caption font-medium text-foreground">执行日志</span>
-            <button
-              type="button"
-              onClick={() => {
-                setExecutionResult(null);
-                setNodeStatuses({});
-              }}
-              className="text-micro text-muted-foreground hover:text-foreground"
-            >
-              关闭
-            </button>
-          </div>
-          <div className="max-h-52 overflow-y-auto p-2 space-y-1">
-            {executionResult.logs.length === 0 ? (
-              <div className="text-micro text-muted-foreground italic">无日志</div>
-            ) : (
-              executionResult.logs.map((log, idx) => (
-                <div
-                  key={`${log.nodeId}-${idx}`}
-                  className={`text-micro px-2 py-0.5 rounded flex items-start gap-1.5 ${
-                    log.level === 'error'
-                      ? 'bg-destructive/10 text-destructive'
-                      : log.level === 'warn'
-                        ? 'bg-warning/10 text-warning'
-                        : 'text-muted-foreground'
-                  }`}
-                >
-                  <span className="shrink-0">
-                    {log.level === 'error' ? '✗' : log.level === 'warn' ? '⚠' : '·'}
-                  </span>
-                  <span className="break-all">{log.message}</span>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+        <ExecutionLogPanel
+          result={executionResult}
+          onClose={() => {
+            setExecutionResult(null);
+            setNodeStatuses({});
+          }}
+        />
       )}
     </main>
   );
