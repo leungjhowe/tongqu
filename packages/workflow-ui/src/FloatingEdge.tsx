@@ -85,15 +85,6 @@ function getPointOnSide(box: Box, side: Side): { x: number; y: number } {
   }
 }
 
-function autoSide(self: Box, other: Box): Side {
-  const dx = other.x + other.width / 2 - (self.x + self.width / 2);
-  const dy = other.y + other.height / 2 - (self.y + self.height / 2);
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    return dx >= 0 ? 'r' : 'l';
-  }
-  return dy >= 0 ? 'b' : 't';
-}
-
 function sideFromHandle(id: string | null | undefined): Side | null {
   if (!id) return null;
   const m = id.match(/[lrtb]/);
@@ -101,13 +92,11 @@ function sideFromHandle(id: string | null | undefined): Side | null {
 }
 
 export default function FloatingEdge({
-  id,
   source,
   target,
   sourceHandleId,
   targetHandleId,
   style,
-  markerEnd,
   selected,
 }: EdgeProps) {
   const sourceBox = useNodeBox(source);

@@ -6,14 +6,12 @@ import { NodeStatusBadge, getNodeBorderClass } from '../NodeStatusBadge';
 interface GenericNodeProps {
   title: string;
   params: Record<string, unknown>;
-  hover: boolean;
   active: boolean;
   pending?: boolean;
   status?: NodeExecutionStatus;
   onWidthChange: (w: number) => void;
   onContentChange: (v: string) => void;
   icon: string;
-  color: string;
   label: string;
 }
 
@@ -21,7 +19,7 @@ const MIN_SIZE = 200;
 const MAX_SIZE = 800;
 
 function GenericNodeImpl(props: GenericNodeProps) {
-  const { title, params, active, pending, status, onWidthChange, icon, color, label } = props;
+  const { params, active, pending, status, onWidthChange, icon, label } = props;
   const nodeWidth = (params.width as number) ?? 325;
 
   const handleResize = useCallback((_e: any, p: { width: number; height: number }) => {

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, memo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useStoreApi } from '@xyflow/react';
-import { Send, ChevronDown, ChevronRight, X, Settings, Square, Loader2 } from 'lucide-react';
+import { Send, ChevronDown, ChevronRight, X, Settings, Square } from 'lucide-react';
 import type { NodeChatMessage } from './WorkflowCanvas';
-import { AIInputPayload } from './AIInputBox';
 import AssetPicker from './AssetPicker';
 import type { Asset } from './asset-types';
 import { uiAssetStore as assetDb } from '@tongqu/asset-core';
@@ -14,7 +13,6 @@ import {
   setProviderApiKey,
   setProviderKeyTtl,
   getProviderKeyStatus,
-  type KeyStatus,
   type ProviderDefinition,
   type ActiveModel,
   type ModelCapability,
@@ -93,7 +91,6 @@ export default function NodeAttachments({
 
     const tick = () => {
       if (!running) return;
-      const s: any = storeApi.getState();
       const el = document.querySelector(`[data-id="${activeNodeId}"]`);
       if (el) {
         const rect = el.getBoundingClientRect();
@@ -515,14 +512,12 @@ const TEXT_NODE_PRESETS: { label: string; text: string }[] = [
 /* ===== AIChatPanel ===== */
 
 export interface AIChatPanelProps {
+  /** 节点初始内容（首次加载到本地草稿） */
   content: string;
   messages: NodeChatMessage[];
   draft?: string;
   pending: boolean;
-  onContentChange: (content: string) => void;
-  onDraftChange?: (text: string) => void;
   onSend: (text: string) => void;
-  onPayloadSend?: (payload: AIInputPayload) => void;
   onAbort?: () => void;
   placeholder?: string;
   nodeType?: string;
@@ -534,10 +529,7 @@ export function AIChatPanel({
   content,
   messages,
   pending,
-  onContentChange,
   onSend,
-  onPayloadSend,
-  onDraftChange,
   onAbort,
   placeholder,
   nodeType = 'text',
@@ -549,7 +541,7 @@ export function AIChatPanel({
   const [attachments, setAttachments] = useState<Asset[]>([]);
   const triggerRef = useRef<HTMLButtonElement>(null);
   // 本地草稿 — 不直接绑定节点内容，发送后清空
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => content);
 
   // AssetPicker 资产列表 — 从 uiAssetStore 异步加载
   const [pickerAssets, setPickerAssets] = useState<Asset[]>([]);
@@ -627,16 +619,6 @@ export function AIChatPanel({
   const handleSend = () => {
     if (!draft.trim()) return;
     onSend(draft);
-  };
-
-  const handlePayloadSubmit = async (payload: AIInputPayload) => {
-    const assetNote = attachments.length ? `\n\n[附件: ${attachments.map((a) => a.name).join(', ')}]` : '';
-    const enriched: AIInputPayload = { ...payload, text: payload.text + assetNote };
-    if (onPayloadSend) {
-      await onPayloadSend(enriched);
-      return;
-    }
-    onSend(enriched.text);
   };
 
   return (

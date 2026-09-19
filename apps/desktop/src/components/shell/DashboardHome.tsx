@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   getRecentProjects,
-  createProject,
   touchProject,
   type Project,
 } from "@tongqu/data-core";

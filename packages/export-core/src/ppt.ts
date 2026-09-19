@@ -9,7 +9,7 @@
  */
 
 import PptxGenJS from 'pptxgenjs';
-import type { WorkflowGraph, ExportResult, ExportOptions } from './types';
+import type { ExportResult, ExportOptions } from './types';
 import { timestampForFile } from './utils';
 import { writeFileWithFallback } from './tauri';
 

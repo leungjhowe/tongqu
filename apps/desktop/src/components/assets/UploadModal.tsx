@@ -100,7 +100,7 @@ export default function UploadModal({ open, onClose, onUploaded }: UploadModalPr
         );
         // progress ticks
         let p = 0;
-        const tick = setInterval(() => {
+        setInterval(() => {
           p += 25;
           if (p >= 100) {
             clearInterval(p);

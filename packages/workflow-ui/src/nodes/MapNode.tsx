@@ -7,7 +7,6 @@ import { NodeStatusBadge, getNodeBorderClass } from '../NodeStatusBadge';
 interface MapNodeProps {
   title: string;
   params: Record<string, unknown>;
-  hover: boolean;
   active: boolean;
   pending?: boolean;
   status?: NodeExecutionStatus;
@@ -21,7 +20,7 @@ const MIN_SIZE = 200;
 const MAX_SIZE = 800;
 
 function MapNodeImpl(props: MapNodeProps) {
-  const { title, params, active, pending, status, onWidthChange, onMaximize } = props;
+  const { params, active, pending, status, onWidthChange, onMaximize } = props;
   const nodeWidth = (params.width as number) ?? 325;
   const layers = (params.layers as unknown[]) ?? [];
 

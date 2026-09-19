@@ -1,10 +1,9 @@
-import { useMemo, memo, useRef, useState, useCallback } from 'react';
+import { useMemo, memo, useRef } from 'react';
 import {
   ReactFlow,
   Background,
   Controls,
   MiniMap,
-  applyNodeChanges,
   useReactFlow,
   type NodeChange,
 } from '@xyflow/react';
@@ -30,7 +29,6 @@ export interface NodeEditorData extends Record<string, unknown> {
   title: string;
   params: Record<string, unknown>;
   active: boolean;
-  hover: boolean;
   messages: NodeChatMessage[];
   draft: string;
   pending: boolean;
@@ -48,9 +46,6 @@ export interface NodeEditorData extends Record<string, unknown> {
 export interface WorkflowCanvasProps {
   graph: WorkflowGraph;
   activeNodeId: string | null;
-  hoverNodeId?: string | null;
-  /** 当前激活节点的预览文本（展示在 chat 顶部） */
-  activeNodeContent?: string;
   /** Ref populated with a function to get the current viewport center in flow coordinates */
   viewportCenterRef?: React.MutableRefObject<(() => { x: number; y: number }) | null>;
   onNodeClick?: (nodeId: string) => void;
@@ -90,8 +85,6 @@ export interface WorkflowCanvasProps {
 export const WorkflowCanvas = memo(function WorkflowCanvas({
   graph,
   activeNodeId,
-  hoverNodeId,
-  activeNodeContent,
   viewportCenterRef,
   onNodeClick,
   onNodeMouseEnter,
@@ -127,7 +120,6 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
         const data: NodeEditorData = {
           title: n.title,
           params: n.params,
-          hover: false, // hover is handled via CSS, not data — avoids re-render on hover
           active: isActive,
           messages: nodeMessages,
           draft,
@@ -253,11 +245,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
         onNodeDoubleClick={(_, n) => onNodeDoubleClick?.(n.id)}
         onPaneClick={() => onPaneClick?.()}
         onNodeDragStart={(_, n) => {
-          // console.log('[drag-debug] dragStart', n.id, n.position);
           onNodeDragStart?.(n.id);
-        }}
-        onNodeDrag={(_, n) => {
-          // console.log('[drag-debug] drag', n.id, 'pos', n.position);
         }}
         onNodeDragStop={(_, n) => {
           onNodeDragStop?.(n.id, n.position);
@@ -327,5 +315,5 @@ const GENERIC_ICONS: Record<string, { icon: string; color: string; label: string
 
 function GenericNodeWrapper(props: { data: NodeEditorData }) {
   const meta = GENERIC_ICONS[props.data.title] ?? { icon: '⚙️', color: '#64748b', label: '节点' };
-  return <GenericNode {...props.data} icon={meta.icon} color={meta.color} label={meta.label} />;
+  return <GenericNode {...props.data} icon={meta.icon} label={meta.label} />;
 }

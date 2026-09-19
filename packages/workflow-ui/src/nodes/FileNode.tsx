@@ -6,7 +6,6 @@ import { NodeStatusBadge, getNodeBorderClass } from '../NodeStatusBadge';
 interface FileNodeProps {
   title: string;
   params: Record<string, unknown>;
-  hover: boolean;
   active: boolean;
   pending?: boolean;
   status?: NodeExecutionStatus;
@@ -38,11 +37,10 @@ function formatSize(bytes: number): string {
 }
 
 function FileNodeImpl(props: FileNodeProps) {
-  const { title, params, active, pending, status, onWidthChange, onContentChange } = props;
+  const { params, active, pending, status, onWidthChange, onContentChange } = props;
   const nodeWidth = (params.width as number) ?? 325;
   const fileName = (params.name as string) ?? '';
   const fileSize = (params.size as number) ?? 0;
-  const fileMime = (params.mimeType as string) ?? '';
   const fileRef = useRef<HTMLInputElement>(null);
 
   const handleResize = useCallback((_e: any, p: { width: number; height: number }) => {

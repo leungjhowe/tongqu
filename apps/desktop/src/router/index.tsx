@@ -6,7 +6,7 @@ import WorkspaceProject from "@/pages/WorkspaceProject";
 import AssetsPage from "@/pages/AssetsPage";
 import TemplatesPage from "@/pages/TemplatesPage";
 import MapPage from "@/pages/MapPage";
-import { DashboardHome, WorkspacePage, ComingSoon } from "@/components/shell";
+import { DashboardHome, WorkspacePage } from "@/components/shell";
 
 /** 路由守卫：未登录跳 /login */
 export function ProtectedRoute({ children }: { children?: React.ReactNode }) {
@@ -19,10 +19,6 @@ export function ProtectedRoute({ children }: { children?: React.ReactNode }) {
 function RootRedirect() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   return <Navigate to={isAuthenticated ? "/app/home" : "/login"} replace />;
-}
-
-function PlaceholderPage({ title }: { title: string }) {
-  return <ComingSoon title={title} />;
 }
 
 export function AppRouter() {

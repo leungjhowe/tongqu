@@ -139,7 +139,6 @@ async function seedDefaultAssets(): Promise<UIAsset[]> {
 
 export default function AssetsPage() {
   const [assets, setAssets] = useState<Asset[]>([]);
-  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterType>('all');
   const [view, setView] = useState<ViewMode>('grid');
@@ -148,7 +147,6 @@ export default function AssetsPage() {
 
   /** 从 IndexedDB 加载资产；如果库里空，返回空数组。首次访问会通过 SEED_DEFAULT 钩子恢复示例。 */
   const refresh = async () => {
-    setLoading(true);
     try {
       const list = await assetDb.listAll();
       if (list.length === 0) {
@@ -161,8 +159,6 @@ export default function AssetsPage() {
     } catch (e) {
       console.warn('[AssetsPage] 加载失败：', e);
       setAssets([]);
-    } finally {
-      setLoading(false);
     }
   };
 

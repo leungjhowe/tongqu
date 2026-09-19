@@ -3,14 +3,12 @@ import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { ReactFlowProvider, type NodeChange, useReactFlow } from "@xyflow/react";
 import {
   WorkflowCanvas,
-  NodeAttachments,
   AIChatPanel,
   renderThumbnailToDataUrl,
   collectUpstreamContext,
   contextToPrompt,
   type NodeChatMessage,
   type AIInputPayload,
-  type UpstreamContext,
 } from "@tongqu/workflow-ui";
 import {
   getProjectById,
@@ -89,7 +87,6 @@ const nextHistoryId = () => `hist-${Date.now()}-${++historyCounter}`;
 function WorkspaceCanvas(props: {
   graph: WorkflowGraph;
   activeNodeId: string | null;
-  hoverNodeId: string | null;
   nodeDragging: boolean;
   viewportCenterRef: React.MutableRefObject<(() => { x: number; y: number }) | null>;
   nodeMessages: Map<string, NodeChatMessage[]>;
@@ -98,8 +95,6 @@ function WorkspaceCanvas(props: {
   nodeStatuses: Record<string, NodeExecutionStatus>;
   onNodeClick: (nodeId: string) => void;
   onNodeDoubleClick: (nodeId: string) => void;
-  onNodeMouseEnter: (id: string) => void;
-  onNodeMouseLeave: () => void;
   onPaneClick: () => void;
   onNodeDragStart: () => void;
   onNodesChange: (changes: NodeChange[]) => void;
@@ -123,7 +118,6 @@ function WorkspaceCanvas(props: {
   const {
     graph,
     activeNodeId,
-    hoverNodeId,
     nodeDragging,
     viewportCenterRef,
     nodeMessages,
@@ -132,8 +126,6 @@ function WorkspaceCanvas(props: {
     nodeStatuses,
     onNodeClick,
     onNodeDoubleClick,
-    onNodeMouseEnter,
-    onNodeMouseLeave,
     onPaneClick,
     onNodeDragStart,
     onNodesChange,
@@ -173,15 +165,12 @@ function WorkspaceCanvas(props: {
     <WorkflowCanvas
       graph={graph}
       activeNodeId={activeNodeId}
-      hoverNodeId={hoverNodeId}
       viewportCenterRef={viewportCenterRef}
       messages={nodeMessages}
       drafts={nodeDrafts}
       pendingNodeIds={pendingNodeIds}
       onNodeClick={onNodeClick}
       onNodeDoubleClick={onNodeDoubleClick}
-      onNodeMouseEnter={onNodeMouseEnter}
-      onNodeMouseLeave={onNodeMouseLeave}
       onPaneClick={onPaneClick}
       onNodeDragStart={onNodeDragStart}
       onNodesChange={onNodesChange}
@@ -252,19 +241,8 @@ function WorkspaceCanvas(props: {
               pending={pendingNodeIds.has(activeNodeId)}
               nodeType={activeNode?.type ?? 'text'}
               inputImage={inputImage}
-              onContentChange={(v) =>
-                onUpdateNode(activeNodeId, {
-                  params: {
-                    ...(activeNode?.params ?? {}),
-                    content: v,
-                  },
-                })
-              }
               onSend={(text) => {
                 if (text.trim()) void onSendChat(activeNodeId, text);
-              }}
-              onPayloadSend={(payload) => {
-                void onSendChat(activeNodeId, payload.text, payload);
               }}
               onAbort={onAbort}
             />
@@ -291,7 +269,6 @@ export default function WorkspaceProject() {
   const [graph, setGraph] = useState<WorkflowGraph>(EMPTY_GRAPH);
   // 双击激活的节点（编辑器展开）
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
-  const [hoverNodeId, setHoverNodeId] = useState<string | null>(null);
   // 拖动中标识 — 隐藏吸附浮层
   const [nodeDragging, setNodeDragging] = useState(false);
   const handleDragStart = useCallback(() => setNodeDragging(true), []);
@@ -1137,7 +1114,6 @@ export default function WorkspaceProject() {
           <WorkspaceCanvas
             graph={graph}
             activeNodeId={activeNodeId}
-            hoverNodeId={hoverNodeId}
             nodeDragging={nodeDragging}
             viewportCenterRef={viewportCenterRef}
             nodeMessages={nodeMessages}
@@ -1146,8 +1122,6 @@ export default function WorkspaceProject() {
             nodeStatuses={nodeStatuses}
             onNodeClick={handleNodeClick}
             onNodeDoubleClick={handleNodeDoubleClick}
-            onNodeMouseEnter={(id) => setHoverNodeId(id)}
-            onNodeMouseLeave={() => setHoverNodeId(null)}
             onPaneClick={handlePaneClick}
             onNodeDragStart={handleDragStart}
             onNodesChange={(changes: NodeChange[]) => {

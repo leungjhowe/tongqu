@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { nanoid } from 'nanoid';
 import { db } from './db';
-import type { User, NewUser } from './schema';
+import type { User } from './schema';
 
 const GUEST_PASSWORD_PLACEHOLDER = '!';
 const BCRYPT_COST = 10;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore, getBezierPath, Position } from '@xyflow/react';
+import { getBezierPath, Position } from '@xyflow/react';
 
 type Side = 'l' | 'r' | 't' | 'b';
 
@@ -131,7 +131,6 @@ export default function ConnectionOverlay({
       const sourceNodeId = nodeEl.dataset.id;
       if (!sourceNodeId) return;
 
-      const hr = handleEl.getBoundingClientRect();
       const nodeRect = nodeEl.getBoundingClientRect();
       const sourceBox: Box = {
         x: nodeRect.x,

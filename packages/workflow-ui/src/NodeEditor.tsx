@@ -129,7 +129,7 @@ const MIN_SIZE = 200;
 const MAX_SIZE = 800;
 
 function NodeEditorImpl(props: NodeEditorProps) {
-  const { title, params, hover, active, onWidthChange, onContentChange, pending, status } = props;
+  const { title, params, active, onWidthChange, onContentChange, pending, status } = props;
   const content = (params.content as string | undefined) ?? title ?? '';
   const nodeWidth = (params.width as number | undefined) ?? 325;
   const [editing, setEditing] = useState(false);

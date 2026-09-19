@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
 } from 'react';
 import { useDropzone, type FileRejection } from 'react-dropzone';
@@ -502,7 +501,7 @@ export default function AIInputBox({
             <input {...getInputProps()} />
             <MentionsInput
               value={text}
-              onChange={(e: React.ChangeEvent<HTMLTextAreaElement>, newValue: string) => setText(newValue)}
+              onChange={(_e: React.ChangeEvent<HTMLTextAreaElement>, newValue: string) => setText(newValue)}
               onKeyDown={handleKeyDown}
               placeholder={placeholder}
               disabled={disabled || submitting}
@@ -515,7 +514,7 @@ export default function AIInputBox({
                 trigger="@"
                 data={mentionData}
                 markup="@[__display__](__id__)"
-                displayTransform={(id: string, display: string) => `@${display}`}
+                displayTransform={(_id: string, display: string) => `@${display}`}
                 appendSpaceOnAdd
                 className="bg-primary/20 text-primary rounded px-0.5"
               />

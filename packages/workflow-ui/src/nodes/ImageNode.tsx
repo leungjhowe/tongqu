@@ -6,7 +6,6 @@ import { NodeStatusBadge, getNodeBorderClass } from '../NodeStatusBadge';
 interface ImageNodeProps {
   title: string;
   params: Record<string, unknown>;
-  hover: boolean;
   active: boolean;
   pending?: boolean;
   status?: NodeExecutionStatus;
