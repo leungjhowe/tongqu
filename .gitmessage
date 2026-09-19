@@ -1,0 +1,36 @@
+# <emoji> <type>(<scope>): <subject>
+#
+# emoji（必填）:
+#   ✨ 新功能       ⚙️  引擎/依赖注入       🎨 UI/视觉
+#   🐛 bug 修复     🔧  构建/CI/工具        🧹 cleanup/dead code
+#   ♻️  重构         📚 docs                🚀 性能/优化
+#   🔒 安全          💄  UI polish            🔥 删除文件
+#   📦 包/依赖       🔗  集成/连接            ⚡ 实验性
+#
+# type（必填）:
+#   feat | fix | refactor | cleanup | docs | build | ci | perf | style
+#
+# scope（可选）:
+#   单包: workflow-core / desktop / ai-core / gis-core / export-core / asset-core / data-core / ui / workflow-ui
+#   跨包: 用 '+' 连接，如 feat(workflow-core+desktop)
+#
+# subject（必填）:
+#   - 中文（与本项目 commit history 一致）
+#   - 50 字以内，不超过 2 句
+#   - 不加句号
+#
+# body（可选）:
+#   - 解释"为什么"而非"是什么"
+#   - 关键改动点 bullet 列表
+#   - 引用 issue / commit
+
+# 模板示例：
+# ------------------
+# ⚙️ feat(workflow-core+desktop): 执行器补全 27 个 NodeType + 依赖注入 LLM/Export
+#
+# workflow-core 补全 14 个新 executor 覆盖剩余 15 个 NodeType：
+# - text / sensor / template / merge / statistics / spatial / report
+# - text-gen 接 LLM（ctx.lm.complete）
+# - image-ai / spatial-ai 占位（待后端实现）
+# - export-ppt 接导出（ctx.export.exportPpt）
+# desktop WorkspaceProject 注入 llm.complete + exportWorkflowPpt adapter
