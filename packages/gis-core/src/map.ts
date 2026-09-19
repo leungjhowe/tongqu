@@ -28,6 +28,10 @@ export interface ManagedMap extends MapCapabilities {
   baseSourceId(): 'osm' | 'gaode';
   /** 切换底图源 */
   setBaseSource(id: 'osm' | 'gaode'): void;
+  /**
+   * 把视口缩放到所有业务 layer 的整体边界。无 layer 则 noop。
+   */
+  fitToLayers(padding?: number): void;
 }
 
 export interface CreateMapOptions {
@@ -209,6 +213,25 @@ export function createMap(options: CreateMapOptions): ManagedMap {
     addDemoPoint: addDemoPointImpl,
     baseSourceId: baseSourceIdImpl,
     setBaseSource: setBaseSourceImpl,
+    fitToLayers(padding = 32) {
+      const vectorLayers = Array.from(businessLayers.values()).map((e) => e.layer);
+      if (vectorLayers.length === 0) return;
+      const extent = vectorLayers.reduce(
+        (acc, layer) => {
+          const ext = layer.getSource()?.getExtent();
+          if (!ext) return acc;
+          return [
+            Math.min(acc[0], ext[0]),
+            Math.min(acc[1], ext[1]),
+            Math.max(acc[2], ext[2]),
+            Math.max(acc[3], ext[3]),
+          ] as [number, number, number, number];
+        },
+        [Infinity, Infinity, -Infinity, -Infinity] as [number, number, number, number],
+      );
+      if (extent[0] === Infinity) return;
+      view.fit(extent, { padding: [padding, padding, padding, padding], maxZoom: 18, duration: 600 });
+    },
     destroy() {
       map.setTarget(undefined);
     },

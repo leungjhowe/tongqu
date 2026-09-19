@@ -108,7 +108,7 @@ function parseInsert(sql: string): ParsedInsert {
 }
 
 type ParsedUpdate = { store: StoreName; sets: Array<{ col: string; expr: Expr }>; wheres: Array<{ col: string; expr: Expr }> };
-const UPDATE_RE = /^\s*UPDATE\s+(\w+)\s+SET\s+(.+?)(?:\s+WHERE\s+(.+?))?\s*;?\s*$/i;
+const UPDATE_RE = /^\s*UPDATE\s+(\w+)\s+SET\s+([\s\S]+?)(?:\s+WHERE\s+([\s\S]+?))?\s*;?\s*$/i;
 
 function parseUpdate(sql: string): ParsedUpdate {
   const m = sql.match(UPDATE_RE);
@@ -119,14 +119,14 @@ function parseUpdate(sql: string): ParsedUpdate {
   const counter = { i: 0 };
   const sets: ParsedUpdate['sets'] = [];
   for (const piece of splitList(setRaw)) {
-    const eq = piece.match(/^(\w+)\s*=\s*(.+)$/);
+    const eq = piece.trim().match(/^(\w+)\s*=\s*(.+)$/);
     if (!eq) throw new Error(`无法解析 SET: ${piece}`);
     sets.push({ col: eq[1], expr: parseExpr(eq[2], counter) });
   }
   const wheres: ParsedUpdate['wheres'] = [];
   if (whereRaw) {
     for (const piece of whereRaw.split(/\s+AND\s+/i)) {
-      const eq = piece.match(/^(\w+)\s*=\s*(.+)$/);
+      const eq = piece.trim().match(/^(\w+)\s*=\s*(.+)$/);
       if (!eq) throw new Error(`无法解析 WHERE: ${piece}`);
       wheres.push({ col: eq[1], expr: parseExpr(eq[2], counter) });
     }
@@ -190,8 +190,17 @@ async function runUpdate(parsed: ParsedUpdate, params: unknown[]): Promise<{ row
     const req = store.getAll();
     req.onsuccess = () => {
       const matched = (req.result as Record<string, unknown>[]).filter((r) => rowMatches(r, parsed.wheres, params));
-      matched.forEach((r) => { parsed.sets.forEach((s) => { r[s.col] = evalExpr(s.expr, params); }); store.put(r); });
-      resolve({ rowsAffected: matched.length });
+      matched.forEach((r) => {
+        parsed.sets.forEach((s) => {
+          r[s.col] = evalExpr(s.expr, params);
+        });
+        store.put(r);
+      });
+      // 必须等 transaction.oncomplete，否则调用方刚 resolve 就 navigate 走
+      // 会让写操作被浏览器回收（IndexedDB 自动 abort 仍 pending 的 tx）。
+      tx.oncomplete = () => resolve({ rowsAffected: matched.length });
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
     };
     req.onerror = () => reject(req.error);
   });
