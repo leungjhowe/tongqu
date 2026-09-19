@@ -37,9 +37,13 @@ import GlobalChatBar from "@/components/workflow/GlobalChatBar";
 import RunStatusToolbar from "@/components/workflow/RunStatusToolbar";
 import ExecutionLogPanel from "@/components/workflow/ExecutionLogPanel";
 import type { HistoryEntry } from "@/components/workflow/HistoryPanel";
-
-/** 空工作流图（初始状态）。 */
-const EMPTY_GRAPH: WorkflowGraph = { id: "graph", name: "", nodes: [], edges: [] };
+import {
+  EMPTY_GRAPH,
+  serializeGraph,
+  parseGraphData,
+  nextNodeId,
+  nextHistoryId,
+} from "@/lib/workflowSerialize";
 
 /** 历史条目上限 */
 const HISTORY_LIMIT = 50;
@@ -49,39 +53,6 @@ const SAVE_DEBOUNCE_MS = 1500;
 
 /** 缩略图生成防抖间隔（毫秒） — 比 graph 保存更久，避免频繁 canvas 渲染。 */
 const THUMB_DEBOUNCE_MS = 2500;
-
-/** 把 graph 序列化为 JSON 字符串。 */
-function serializeGraph(graph: WorkflowGraph): string {
-  return JSON.stringify(graph);
-}
-
-/** 解析 graph_data，失败时回退到空图。 */
-function parseGraphData(
-  raw: string | null | undefined,
-  fallback: WorkflowGraph,
-): WorkflowGraph {
-  if (!raw) return fallback;
-  try {
-    const parsed = JSON.parse(raw);
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      Array.isArray(parsed.nodes) &&
-      Array.isArray(parsed.edges)
-    ) {
-      return parsed as WorkflowGraph;
-    }
-  } catch {
-    // fallthrough
-  }
-  return fallback;
-}
-
-let nodeCounter = 0;
-const nextNodeId = () => `node-${Date.now()}-${++nodeCounter}`;
-
-let historyCounter = 0;
-const nextHistoryId = () => `hist-${Date.now()}-${++historyCounter}`;
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
