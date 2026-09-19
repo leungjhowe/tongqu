@@ -308,6 +308,9 @@ importers:
       '@tongqu/ai-core':
         specifier: workspace:*
         version: link:../ai-core
+      '@tongqu/asset-core':
+        specifier: workspace:^
+        version: link:../asset-core
       '@tongqu/shared':
         specifier: workspace:*
         version: link:../shared

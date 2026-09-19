@@ -6,6 +6,7 @@ interface AssetPickerProps {
   assets: Asset[];
   onSelect: (asset: Asset) => void;
   onClose: () => void;
+  loading?: boolean;
 }
 
 const TYPE_ICON = {
@@ -15,7 +16,7 @@ const TYPE_ICON = {
   dataset: Database,
 } as const;
 
-export default function AssetPicker({ assets, onSelect, onClose }: AssetPickerProps) {
+export default function AssetPicker({ assets, onSelect, onClose, loading }: AssetPickerProps) {
   const [query, setQuery] = useState('');
   const ref = useRef<HTMLDivElement>(null);
 
@@ -75,7 +76,11 @@ export default function AssetPicker({ assets, onSelect, onClose }: AssetPickerPr
 
       {/* grid */}
       <div className="p-2 max-h-[320px] overflow-y-auto">
-        {filtered.length === 0 ? (
+        {loading ? (
+          <div className="py-10 text-center text-sm text-muted-foreground/60">
+            加载中…
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="py-10 text-center text-sm text-muted-foreground/60">
             {query.trim() ? '无匹配素材' : '暂无素材'}
           </div>

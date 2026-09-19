@@ -6,6 +6,7 @@ import type { NodeChatMessage } from './WorkflowCanvas';
 import { AIInputPayload } from './AIInputBox';
 import AssetPicker from './AssetPicker';
 import type { Asset } from './asset-types';
+import { uiAssetStore as assetDb } from '@tongqu/asset-core';
 import {
   llm,
   getProviderConfigs,
@@ -21,7 +22,7 @@ import {
 } from '@tongqu/ai-core';
 
 /* 临时 mock — 后续由外部注入 */
-const MOCK_ASSETS: Asset[] = [
+const SEED_MOCK_ASSETS: Asset[] = [
   { id: 'pa-1', name: '深圳北站路网.png', type: 'image', size: 1_842_000, thumbnailUrl: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=200&h=125&fit=crop', url: '', createdAt: new Date(), tags: ['路网'] },
   { id: 'pa-2', name: '车流视频.mp4', type: 'video', size: 48_200_000, thumbnailUrl: 'https://images.unsplash.com/photo-1494515843206-f3117d3f51b7?w=200&h=125&fit=crop', url: '', createdAt: new Date(), tags: ['车流'] },
   { id: 'pa-3', name: '交通量统计.xlsx', type: 'dataset', size: 856_000, url: '', createdAt: new Date(), tags: ['统计'] },
@@ -29,6 +30,28 @@ const MOCK_ASSETS: Asset[] = [
   { id: 'pa-5', name: '东莞大道断面.jpg', type: 'image', size: 2_180_000, thumbnailUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af2176?w=200&h=125&fit=crop', url: '', createdAt: new Date(), tags: ['断面'] },
   { id: 'pa-6', name: '信号配时.png', type: 'image', size: 920_000, thumbnailUrl: 'https://images.unsplash.com/photo-1486325212027-8081e485255e?w=200&h=125&fit=crop', url: '', createdAt: new Date(), tags: ['信号'] },
 ];
+
+/** 首次启动 seed 示例资产。 */
+async function seedIfEmpty(): Promise<void> {
+  try {
+    const existing = await assetDb.listAll();
+    if (existing.length > 0) return;
+    for (const m of SEED_MOCK_ASSETS) {
+      await assetDb.put({
+        id: m.id,
+        name: m.name,
+        type: m.type,
+        size: m.size,
+        url: m.url,
+        thumbnailUrl: m.thumbnailUrl,
+        createdAt: m.createdAt,
+        tags: m.tags,
+      });
+    }
+  } catch (e) {
+    console.warn('[NodeAttachments] seed 失败：', e);
+  }
+}
 
 export interface NodeAttachmentProps {
   nodeId: string;
@@ -528,7 +551,27 @@ export function AIChatPanel({
   // 本地草稿 — 不直接绑定节点内容，发送后清空
   const [draft, setDraft] = useState('');
 
-  const pickerAssets: Asset[] = MOCK_ASSETS;
+  // AssetPicker 资产列表 — 从 uiAssetStore 异步加载
+  const [pickerAssets, setPickerAssets] = useState<Asset[]>([]);
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const loadPickerAssets = useCallback(async () => {
+    setPickerLoading(true);
+    try {
+      await seedIfEmpty();
+      const list = await assetDb.listAll();
+      setPickerAssets(list);
+    } catch (e) {
+      console.warn('[AIChatPanel] 加载资产失败：', e);
+      setPickerAssets([]);
+    } finally {
+      setPickerLoading(false);
+    }
+  }, []);
+  // AssetPicker 打开时刷新一次
+  useEffect(() => {
+    if (showAssetPicker) void loadPickerAssets();
+  }, [showAssetPicker, loadPickerAssets]);
+
   const activeModel = llm.getActiveModel();
   const isTextNode = nodeType === 'text' || nodeType === 'text-gen';
   const nodeCaps = getNodeCapabilities(nodeType);
@@ -648,6 +691,7 @@ export function AIChatPanel({
         {showAssetPicker && !pending && (
           <AssetPicker
             assets={pickerAssets}
+            loading={pickerLoading}
             onSelect={handleSelectAsset}
             onClose={() => setShowAssetPicker(false)}
           />

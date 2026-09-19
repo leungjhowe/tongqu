@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { nanoid } from 'nanoid';
+import { useEffect, useMemo, useState } from 'react';
+import { uiAssetStore as assetDb, type UIAsset } from '@tongqu/asset-core';
 import {
   Search,
   Upload,
@@ -115,13 +115,60 @@ const MOCK_ASSETS: Asset[] = [
   },
 ];
 
+/** 首次访问：把 MOCK_ASSETS 写入 IndexedDB 并返回。 */
+async function seedDefaultAssets(): Promise<UIAsset[]> {
+  const out: UIAsset[] = [];
+  for (const m of MOCK_ASSETS) {
+    try {
+      const a = await assetDb.put({
+        name: m.name,
+        type: m.type,
+        size: m.size,
+        url: m.url,
+        thumbnailUrl: m.thumbnailUrl,
+        createdAt: m.createdAt,
+        tags: m.tags,
+      });
+      out.push(a);
+    } catch (e) {
+      console.warn('[seed] 写入失败：', e);
+    }
+  }
+  return out;
+}
+
 export default function AssetsPage() {
-  const [assets, setAssets] = useState<Asset[]>(MOCK_ASSETS);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterType>('all');
   const [view, setView] = useState<ViewMode>('grid');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  /** 从 IndexedDB 加载资产；如果库里空，返回空数组。首次访问会通过 SEED_DEFAULT 钩子恢复示例。 */
+  const refresh = async () => {
+    setLoading(true);
+    try {
+      const list = await assetDb.listAll();
+      if (list.length === 0) {
+        // 首次进入：seed 几个示例资产让用户看到效果
+        const seeded = await seedDefaultAssets();
+        setAssets(seeded);
+      } else {
+        setAssets(list);
+      }
+    } catch (e) {
+      console.warn('[AssetsPage] 加载失败：', e);
+      setAssets([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+  }, []);
 
   const filtered = useMemo(() => {
     let list = assets;
@@ -137,22 +184,34 @@ export default function AssetsPage() {
     return list;
   }, [assets, filter, query]);
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
+    try {
+      await assetDb.remove(id);
+    } catch (e) {
+      console.warn('[AssetsPage] 删除失败：', e);
+    }
     setAssets((prev) => prev.filter((a) => a.id !== id));
     if (selectedId === id) setSelectedId(null);
   };
 
-  const handleUploaded = (uploaded: { name: string; size: number; type: AssetType; thumbnailUrl?: string }[]) => {
-    const newAssets: Asset[] = uploaded.map((u) => ({
-      id: nanoid(8),
-      name: u.name,
-      type: u.type,
-      size: u.size,
-      thumbnailUrl: u.thumbnailUrl,
-      url: u.thumbnailUrl ?? '',
-      createdAt: new Date(),
-      tags: [],
-    }));
+  const handleUploaded = async (uploaded: { name: string; size: number; type: AssetType; thumbnailUrl?: string }[]) => {
+    const newAssets: Asset[] = [];
+    for (const u of uploaded) {
+      try {
+        const a = await assetDb.put({
+          name: u.name,
+          type: u.type,
+          size: u.size,
+          url: u.thumbnailUrl ?? '',
+          thumbnailUrl: u.thumbnailUrl,
+          createdAt: new Date(),
+          tags: [],
+        });
+        newAssets.push(a);
+      } catch (e) {
+        console.warn('[AssetsPage] 上传失败：', e);
+      }
+    }
     setAssets((prev) => [...newAssets, ...prev]);
   };
 
