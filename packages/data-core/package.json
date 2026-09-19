@@ -12,7 +12,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "lint": "echo no",
+    "lint": "tsc --noEmit --noUnusedLocals --noUnusedParameters",
     "clean": "rm -rf dist .tsbuildinfo"
   },
   "dependencies": {
