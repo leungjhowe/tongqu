@@ -31,6 +31,7 @@ import {
   exportWorkflowPng,
 } from "@tongqu/export-core";
 import WorkflowToolbar from "@/components/workflow/WorkflowToolbar";
+import GlobalChatBar from "@/components/workflow/GlobalChatBar";
 import type { HistoryEntry } from "@/components/workflow/HistoryPanel";
 
 /** 空工作流图（初始状态）。 */
@@ -901,6 +902,24 @@ export default function WorkspaceProject() {
     }
   }, [executing]);
 
+  /** 全局 Chat Bar 提交：把自然语言编译为 WorkflowGraph，替换当前画布 */
+  const handleGlobalCompile = useCallback(
+    (compiledGraph: WorkflowGraph, explanation: string) => {
+      // 强制布局（即使 LLM 没给 position 也保证能看）
+      const nodesWithLayout = compiledGraph.nodes.map((n, i) => ({
+        ...n,
+        position: n.position ?? { x: i * 360, y: 0 },
+      }));
+      const next: WorkflowGraph = {
+        ...compiledGraph,
+        nodes: nodesWithLayout,
+      };
+      updateGraph(next);
+      pushHistory('compile', `AI 编译：${explanation.slice(0, 50)}`);
+    },
+    [updateGraph, pushHistory],
+  );
+
   /* ---- 导出处理 ---- */
   const handleExport = useCallback(
     async (format: "json" | "png" | "both") => {
@@ -1028,6 +1047,13 @@ export default function WorkspaceProject() {
           />
         </div>
       </ReactFlowProvider>
+
+      {/* 全局 Chat Bar — 底部浮动（节点编辑器展开时让位） */}
+      <GlobalChatBar
+        onCompile={handleGlobalCompile}
+        hasExistingNodes={graph.nodes.length > 0}
+        hidden={!!activeNodeId}
+      />
 
       {/* 执行日志面板 — 底部浮层 */}
       {executionResult && (

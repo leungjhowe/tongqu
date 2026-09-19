@@ -9,6 +9,7 @@ export type HistoryType =
   | "delete-node"
   | "add-edge"
   | "delete-edge"
+  | "compile"
   | "other";
 
 /** 历史条目 */
@@ -33,6 +34,7 @@ const TYPE_LABEL: Record<HistoryType, string> = {
   "delete-node": "删除节点",
   "add-edge": "新增连线",
   "delete-edge": "删除连线",
+  compile: "AI 编译",
   other: "其他",
 };
 
