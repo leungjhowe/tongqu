@@ -1,12 +1,99 @@
-import type { ExecutionContext, ExecutionResult } from './types';
+import type { ExecutionContext, ExecutionResult, WorkflowGraph, WorkflowNode } from './types';
+import { executeDataNode } from './executors/data';
+import { executeTransformNode } from './executors/transform';
+import { executeOutputNode } from './executors/output';
+import { executeImageNode } from './executors/image';
+import { executeFileNode } from './executors/file';
+import { executeMapNode } from './executors/map';
+import { executeConvertNode } from './executors/convert';
+import { executeFilterNode } from './executors/filter';
+import { executeAggregateNode } from './executors/aggregate';
+import { executeExportFileNode } from './executors/export-file';
+
+export function topologicalSort(graph: WorkflowGraph): string[] {
+  const indegree = new Map<string, number>();
+  const adj = new Map<string, string[]>();
+  for (const node of graph.nodes) { if (!indegree.has(node.id)) indegree.set(node.id, 0); }
+  for (const edge of graph.edges) {
+    if (!indegree.has(edge.source) || !indegree.has(edge.target)) continue;
+    const list = adj.get(edge.source) ?? [];
+    list.push(edge.target);
+    adj.set(edge.source, list);
+    indegree.set(edge.target, (indegree.get(edge.target) ?? 0) + 1);
+  }
+  const queue: string[] = [];
+  for (const [id, deg] of indegree.entries()) { if (deg === 0) queue.push(id); }
+  const order: string[] = [];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    order.push(id);
+    for (const next of adj.get(id) ?? []) {
+      const d = (indegree.get(next) ?? 0) - 1;
+      indegree.set(next, d);
+      if (d === 0) queue.push(next);
+    }
+  }
+  if (order.length !== graph.nodes.length) {
+    const visited = new Set(order);
+    const cyclic = graph.nodes.map((n) => n.id).filter((id) => !visited.has(id));
+    throw new Error(`工作流图中存在环，无法拓扑排序。环中节点: ${cyclic.join(', ')}`);
+  }
+  return order;
+}
+
+function collectInputs(nodeId: string, graph: WorkflowGraph, outputs: Record<string, unknown>): Record<string, unknown> {
+  const upstream = graph.edges.filter((e) => e.target === nodeId).map((e) => e.source).filter((id) => outputs[id] !== undefined && outputs[id] !== null);
+  if (upstream.length === 0) return {};
+  if (upstream.length === 1) return { input: outputs[upstream[0]] };
+  const merged: Record<string, unknown> = { input: outputs[upstream[0]] };
+  for (const id of upstream) { merged[id] = outputs[id]; }
+  return merged;
+}
+
+async function executeNode(node: WorkflowNode, inputs: Record<string, unknown>): Promise<unknown> {
+  switch (node.type) {
+    case 'data': return executeDataNode(node, inputs);
+    case 'transform': return executeTransformNode(node, inputs);
+    case 'output': return executeOutputNode(node, inputs);
+    case 'image': return executeImageNode(node, inputs);
+    case 'file': return executeFileNode(node, inputs);
+    case 'map': case 'map-data': return executeMapNode(node, inputs);
+    case 'convert': return executeConvertNode(node, inputs);
+    case 'filter': return executeFilterNode(node, inputs);
+    case 'aggregate': return executeAggregateNode(node, inputs);
+    case 'export-file': case 'export-json': return executeExportFileNode(node, inputs);
+    default: throw new Error(`未知节点类型: ${node.type}`);
+  }
+}
 
 export async function execute(ctx: ExecutionContext): Promise<ExecutionResult> {
   const start = performance.now();
   const logs: ExecutionResult['logs'] = [];
-  // TODO: real execution engine — topological sort, run each node, pass outputs forward.
-  // MVP just iterates and returns empty outputs.
-  for (const node of ctx.graph.nodes) {
-    logs.push({ nodeId: node.id, level: 'info', message: `stub: ${node.type}::${node.title}`, ts: Date.now() });
+  if (ctx.graph.nodes.length === 0) return { outputs: {}, logs, durationMs: performance.now() - start };
+  let order: string[];
+  try { order = topologicalSort(ctx.graph); }
+  catch (err) {
+    const msg = err instanceof Error ? err.message : '拓扑排序失败';
+    logs.push({ nodeId: ctx.graph.id, level: 'error', message: msg, ts: Date.now() });
+    return { outputs: {}, logs, durationMs: performance.now() - start };
   }
-  return { outputs: {}, logs, durationMs: performance.now() - start };
+  const nodeMap = new Map<string, WorkflowNode>();
+  const outputs: Record<string, unknown> = {};
+  for (const node of ctx.graph.nodes) { nodeMap.set(node.id, node); outputs[node.id] = null; }
+  for (const nodeId of order) {
+    const node = nodeMap.get(nodeId);
+    if (!node) continue;
+    if (ctx.signal?.aborted) { logs.push({ nodeId, level: 'warn', message: `${node.type}::${node.title} 已跳过（执行被中止）`, ts: Date.now() }); continue; }
+    const inputs = collectInputs(nodeId, ctx.graph, outputs);
+    try {
+      const result = await executeNode(node, inputs);
+      outputs[nodeId] = result;
+      logs.push({ nodeId, level: 'info', message: `${node.type}::${node.title} 完成`, ts: Date.now() });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '未知错误';
+      logs.push({ nodeId, level: 'error', message: `${node.type}::${node.title} 失败: ${message}`, ts: Date.now() });
+      outputs[nodeId] = null;
+    }
+  }
+  return { outputs, logs, durationMs: performance.now() - start };
 }
