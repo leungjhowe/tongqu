@@ -12,7 +12,7 @@ export async function getRecentProjects(
   limit = 3,
 ): Promise<Project[]> {
   return db.select<Project>(
-    `SELECT id, name, owner_id, status, thumbnail_hue, created_at, updated_at, opened_at
+    `SELECT id, name, owner_id, status, thumbnail_hue, thumbnail_data, created_at, updated_at, opened_at, graph_data
      FROM projects
      WHERE owner_id = ? AND status = ?
      ORDER BY opened_at DESC
@@ -23,7 +23,7 @@ export async function getRecentProjects(
 
 export async function getActiveProjects(ownerId: string): Promise<Project[]> {
   return db.select<Project>(
-    `SELECT id, name, owner_id, status, thumbnail_hue, created_at, updated_at, opened_at
+    `SELECT id, name, owner_id, status, thumbnail_hue, thumbnail_data, created_at, updated_at, opened_at, graph_data
      FROM projects
      WHERE owner_id = ? AND status = ?
      ORDER BY opened_at DESC`,
@@ -33,7 +33,7 @@ export async function getActiveProjects(ownerId: string): Promise<Project[]> {
 
 export async function getProjectById(id: string): Promise<Project | null> {
   const rows = await db.select<Project>(
-    `SELECT id, name, owner_id, status, thumbnail_hue, created_at, updated_at, opened_at
+    `SELECT id, name, owner_id, status, thumbnail_hue, thumbnail_data, created_at, updated_at, opened_at, graph_data
      FROM projects WHERE id = ? LIMIT 1`,
     [id],
   );
@@ -91,5 +91,27 @@ export async function touchProject(id: string): Promise<void> {
   await db.execute(
     `UPDATE projects SET opened_at = ? WHERE id = ?`,
     [Date.now(), id],
+  );
+}
+
+/** 保存工作流图（JSON 字符串），同时更新 updated_at。 */
+export async function saveProjectGraph(
+  projectId: string,
+  graphData: string,
+): Promise<void> {
+  await db.execute(
+    `UPDATE projects SET graph_data = ?, updated_at = ? WHERE id = ?`,
+    [graphData, Date.now(), projectId],
+  );
+}
+
+/** 保存工作流缩略图（PNG data URL），同时更新 updated_at。 */
+export async function saveProjectThumbnail(
+  projectId: string,
+  dataUrl: string,
+): Promise<void> {
+  await db.execute(
+    `UPDATE projects SET thumbnail_data = ?, updated_at = ? WHERE id = ?`,
+    [dataUrl, Date.now(), projectId],
   );
 }

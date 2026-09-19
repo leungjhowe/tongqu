@@ -208,4 +208,28 @@ export const db = {
   },
 };
 
-export async function runMigrations(): Promise<void> { await openDB(); }
+/**
+ * IndexedDB 无 schema，新字段自动生效。
+ * 但已有记录可能缺少 graph_data / thumbnail_data 键，这里补 null —
+ * 让后续读到的 row.graph_data / row.thumbnail_data 至少是 null 而不是 undefined（与桌面端行为一致）。
+ */
+export async function runMigrations(): Promise<void> {
+  const db = await openDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('projects', 'readwrite');
+    const store = tx.objectStore('projects');
+    const req = store.getAll();
+    req.onsuccess = () => {
+      const rows = req.result as Record<string, unknown>[];
+      for (const r of rows) {
+        let changed = false;
+        if (!('graph_data' in r)) { r['graph_data'] = null; changed = true; }
+        if (!('thumbnail_data' in r)) { r['thumbnail_data'] = null; changed = true; }
+        if (changed) store.put(r);
+      }
+      resolve();
+    };
+    req.onerror = () => reject(req.error ?? new Error('migrate 失败'));
+    tx.onabort = () => reject(tx.error);
+  });
+}

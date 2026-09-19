@@ -30,6 +30,10 @@ export const projects = sqliteTable('projects', {
   createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
   openedAt: integer('opened_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
+  /** JSON 字符串化的 WorkflowGraph，null 表示尚未保存过图 */
+  graphData: text('graph_data'),
+  /** PNG data URL 格式的工作流缩略图，null 表示尚未生成 */
+  thumbnailData: text('thumbnail_data'),
 });
 
 export type Project = typeof projects.$inferSelect;

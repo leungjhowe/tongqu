@@ -10,4 +10,6 @@ export {
   renameProject,
   archiveProject,
   touchProject,
+  saveProjectGraph,
+  saveProjectThumbnail,
 } from './queries/projects';
