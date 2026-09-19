@@ -132,7 +132,7 @@ export const ChatPanel = React.forwardRef<HTMLDivElement, ChatPanelProps>(
               className="flex-1"
               label={undefined}
             />
-            <Button type="submit" variant="default" size="md" disabled={!draft.trim()}>
+            <Button type="submit" variant="primary" size="md" disabled={!draft.trim()}>
               发送
             </Button>
           </form>

@@ -19,18 +19,3 @@ export const NAV_ITEMS: ReadonlyArray<{ key: NavKey; label: string; icon: string
   { key: 'templates', label: '模板',     icon: 'LayersIcon' },
 ];
 
-export const THEME = {
-  BG_BASE: '#0f1116',
-  BG_PANEL: '#111827',
-  BG_ELEVATED: '#1a1f2e',
-  BORDER: '#1f2937',
-  BORDER_STRONG: '#374151',
-  TEXT_PRIMARY: '#e5e7eb',
-  TEXT_SECONDARY: '#9ca3af',
-  TEXT_MUTED: '#6b7280',
-  ACCENT: '#3b82f6',
-  ACCENT_HOVER: '#60a5fa',
-  SUCCESS: '#10b981',
-  WARNING: '#f59e0b',
-  DANGER: '#ef4444',
-} as const;

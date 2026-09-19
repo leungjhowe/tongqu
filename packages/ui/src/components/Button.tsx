@@ -9,7 +9,6 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary-hover',
         primary: 'bg-primary text-primary-foreground hover:bg-primary-hover',
         secondary:
           'bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border',
@@ -17,8 +16,6 @@ const buttonVariants = cva(
         outline:
           'border border-input bg-transparent hover:bg-accent hover:text-accent-foreground',
         destructive:
-          'bg-destructive text-destructive-foreground hover:bg-destructive/90',
-        danger:
           'bg-destructive text-destructive-foreground hover:bg-destructive/90',
       },
       size: {
@@ -34,7 +31,7 @@ const buttonVariants = cva(
       },
     },
     defaultVariants: {
-      variant: 'default',
+      variant: 'primary',
       size: 'default',
       block: false,
     },
