@@ -25,7 +25,7 @@
     "@tongqu/shared": "workspace:*",
     "@tongqu/workflow-core": "workspace:*",
     "@xyflow/react": "^12.11.2",
-    "lucide-react": "^1.21.0",
+    "lucide-react": "^1.47.0",
     "react-dropzone": "^15.0.0",
     "react-mentions": "^4.4.10",
     "react-speech-recognition": "^4.0.1",
