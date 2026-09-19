@@ -49,7 +49,13 @@ export default function MapPage() {
     ? ctx!.layers!
     : [];
 
+  // 稳定引用：initialLayers 每次 render 都新数组字面量，
+  // 必须用 ref 保存，否则下游 useCallback 会不断重建、ref callback 重设、OL map 被 destroy + 重建
+  const initialLayersRef = useRef<MapLayerSpec[]>(initialLayers);
+  initialLayersRef.current = initialLayers;
+
   const mapRef = useRef<ManagedMap | null>(null);
+  const mapContainerElRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [layers, setLayers] = useState<MapLayerSpec[]>(initialLayers);
   const [zoom, setZoom] = useState(initialZoom);
@@ -114,13 +120,15 @@ export default function MapPage() {
     [],
   );
 
-  const onMapContainer = (el: HTMLDivElement | null) => {
-    if (!el) {
-      mapRef.current?.destroy();
-      mapRef.current = null;
-      return;
-    }
-    if (mapRef.current) return;
+  const onMapContainer = useCallback((el: HTMLDivElement | null) => {
+    mapContainerElRef.current = el;
+  }, []);
+
+  // 同步 ref callback + 独立 useEffect 创建地图。避开 React strict mode 下 ref callback
+  // 不会被重调 导致 OL map 被 destroy 后无法重建的问题。
+  useEffect(() => {
+    const el = mapContainerElRef.current;
+    if (!el || mapRef.current) return;
     const map = createMap({ target: el, center: initialCenter, zoom: initialZoom });
 
     if (!isFromWorkspace) {
@@ -128,9 +136,9 @@ export default function MapPage() {
       map.addDemoPoint(113.74, 22.81, "东莞市政府");
       map.addDemoPoint(113.7565, 22.5429, "深圳");
       map.addDemoPoint(113.2644, 23.1291, "广州");
-    } else if (initialLayers.length > 0) {
+    } else if (initialLayersRef.current.length > 0) {
       // 重渲已有 layers
-      for (const l of initialLayers) {
+      for (const l of initialLayersRef.current) {
         try {
           renderLayerToMap(l, map);
         } catch (e) {
@@ -155,17 +163,20 @@ export default function MapPage() {
     mapRef.current = map;
     (mapRef.current as ManagedMap & { _basePoll?: number })._basePoll = id;
     setReady(true);
-  };
 
-  useEffect(() => {
+    // strict mode 下 effect cleanup 是 dev-only 假 unmount：
+    // 必须重设 mapRef 让二次 mount 能重新创建。
     return () => {
-      if (mapRef.current && (mapRef.current as ManagedMap & { _basePoll?: number })._basePoll) {
+      if ((mapRef.current as ManagedMap & { _basePoll?: number })._basePoll) {
         clearInterval((mapRef.current as ManagedMap & { _basePoll?: number })._basePoll!);
       }
       mapRef.current?.destroy();
       mapRef.current = null;
     };
-  }, []);
+  }, [initialCenter, initialZoom, isFromWorkspace]);
+
+  // 上层 useEffect 是主路径。下面这个空 deps 的 cleanup 在 component 真正卸载时
+  // 保证清理（effect cleanup 已是幂等）。
 
   // ---- 控制条 ----
   const handleZoomIn = () =>
@@ -202,17 +213,12 @@ export default function MapPage() {
   const handleSyncToCanvas = () => {
     if (!isFromWorkspace || !ctx?.projectId) return;
     // 把当前 layers 通过 navigate state 传回工作流
+    // （保留 options.text：二次进入 MapPage 时需要重新创建 OL VectorLayer，必须有原始 GeoJSON 文本）
     navigate(`/app/workspace/${ctx.projectId}`, {
       state: {
         fromMap: true,
         nodeId: ctx.nodeId,
-        layers: layers.map((l) => ({
-          ...l,
-          // 移除 options.text 减少 state 大小（如果太长）
-          options: l.options && Object.keys(l.options).length > 1
-            ? { ...l.options, text: undefined }
-            : l.options,
-        })),
+        layers: layers.map((l) => ({ ...l })),
       },
     });
   };

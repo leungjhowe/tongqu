@@ -126,7 +126,20 @@ export function createMap(options: CreateMapOptions): ManagedMap {
     } else {
       source = new VectorSource();
     }
-    const layer = new VectorLayer({ source, visible: spec.visible });
+    const layer = new VectorLayer({
+      source,
+      visible: spec.visible,
+      // 默认高亮样式：半透明红填充 + 白边，深色背景下也清晰可见
+      style: new Style({
+        stroke: new Stroke({ color: '#ffffff', width: 2 }),
+        fill: new Fill({ color: 'rgba(239, 68, 68, 0.25)' }),
+        image: new CircleStyle({
+          radius: 6,
+          fill: new Fill({ color: '#ef4444' }),
+          stroke: new Stroke({ color: '#ffffff', width: 2 }),
+        }),
+      }),
+    });
     businessLayers.set(spec.id, { layer, spec });
     map.addLayer(layer);
   }

@@ -107,6 +107,7 @@ async function main() {
   // 6) 上传 GeoJSON
   const uploadInput = page.locator('input[type="file"][accept*="geojson"]').first();
   await uploadInput.setInputFiles(path.resolve(FIXTURE));
+  // 等 fitToLayers 动画完成（600ms duration）
   await page.waitForTimeout(2000);
   await page.screenshot({ path: 'screenshots/geojson-02-after-upload.png' });
 
