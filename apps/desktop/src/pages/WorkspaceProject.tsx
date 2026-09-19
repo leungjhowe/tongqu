@@ -17,10 +17,8 @@ import {
   type Project,
 } from "@tongqu/data-core";
 import {
-  execute,
   type WorkflowGraph,
   type WorkflowNode,
-  type ExecutionResult,
   type NodeExecutionStatus,
 } from "@tongqu/workflow-core";
 import { llm, type LLMMessage } from "@tongqu/ai-core";
@@ -43,6 +41,7 @@ import {
 } from "@/lib/workflowSerialize";
 import { useWorkflowHistory } from "@/hooks/useWorkflowHistory";
 import { useWorkflowPersistence } from "@/hooks/useWorkflowPersistence";
+import { useWorkflowExecution } from "@/hooks/useWorkflowExecution";
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
@@ -249,11 +248,8 @@ export default function WorkspaceProject() {
 
   // 操作历史（最多 HISTORY_LIMIT 条）— 见 useWorkflowHistory() 在 updateGraph 之后定义
 
-  // 工作流执行状态
-  const [executing, setExecuting] = useState(false);
-  const [executionResult, setExecutionResult] = useState<ExecutionResult | null>(null);
+  // 工作流执行状态 — 见 useWorkflowExecution() hook（在 graphRef 之后定义）
   // 节点最新状态：'success' | 'error' | 'idle'
-  const [nodeStatuses, setNodeStatuses] = useState<Record<string, NodeExecutionStatus>>({});
 
   const msgCounter = useRef(0);
   // 始终指向最新的 graph，让 chat 回调不需要把它列为依赖
@@ -299,6 +295,16 @@ export default function WorkspaceProject() {
     restoreHistory,
     clearHistory,
   } = useWorkflowHistory(graphRef, updateGraph, setActiveNodeId);
+
+  /** 工作流执行（hook — 抽到 useWorkflowExecution） */
+  const {
+    executing,
+    executionResult,
+    nodeStatuses,
+    run: runWorkflow,
+    clearStatuses: clearNodeStatuses,
+    clearResult: clearExecutionResult,
+  } = useWorkflowExecution({ graphRef });
 
   useEffect(() => {
     if (!id) return;
@@ -529,11 +535,11 @@ export default function WorkspaceProject() {
     [handleUpdateNode, recordNodeMove]
   );
 
-  // AbortController — 用于中断 AI 回复
-  const abortControllerRef = useRef<AbortController | null>(null);
+  // AbortController — 用于中断 chat 中的 AI 回复（与 workflow execution 的 abort 独立）
+  const chatAbortControllerRef = useRef<AbortController | null>(null);
   const handleAbort = useCallback(() => {
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
+    chatAbortControllerRef.current?.abort();
+    chatAbortControllerRef.current = null;
     if (activeNodeId) {
       setPendingNodeIds((prev) => { const next = new Set(prev); next.delete(activeNodeId); return next; });
     }
@@ -642,7 +648,7 @@ export default function WorkspaceProject() {
 
       // 4) 创建 AbortController
       const controller = new AbortController();
-      abortControllerRef.current = controller;
+      chatAbortControllerRef.current = controller;
 
       // 5) 取节点上下文
       const node = graphRef.current.nodes.find((n) => n.id === nodeId);
@@ -804,47 +810,7 @@ export default function WorkspaceProject() {
 
   /* ---- 历史恢复 ---- 由 useWorkflowHistory 提供 restoreHistory / clearHistory ---- */
 
-  /* ---- 工作流执行 ---- */
-  const handleRunWorkflow = useCallback(async () => {
-    if (executing) return;
-    setExecuting(true);
-    setExecutionResult(null);
-    setNodeStatuses({});
-    try {
-      const result = await execute({
-        graph: graphRef.current,
-        inputs: {},
-        // 依赖注入：LLM（ai-core）和 导出（export-core）。
-        // 节点执行器通过 ctx.lm / ctx.export 调用，workflow-core 不直接依赖这两个包。
-        lm: {
-          complete: (req) => llm.complete(req as Parameters<typeof llm.complete>[0]),
-        },
-        export: {
-          exportPpt: async (input) => {
-            const res = await exportWorkflowPpt({
-              graph: input.graph,
-              format: 'ppt',
-              fileName: input.title,
-            });
-            return {
-              fileName: res.filePath ?? `${input.title ?? 'workflow'}.pptx`,
-              size: 0,
-            };
-          },
-        },
-        // 实时上报：起手设 running / 结束设 success/error，
-        // 画布节点边框 + 角标会随进度逐个点亮
-        onProgress: (ev) => {
-          setNodeStatuses((prev) => ({ ...prev, [ev.nodeId]: ev.status }));
-        },
-      });
-      setExecutionResult(result);
-    } catch (err) {
-      console.warn("[workspace] 工作流执行失败:", err);
-    } finally {
-      setExecuting(false);
-    }
-  }, [executing]);
+  /* ---- 工作流执行 ---- 由 useWorkflowExecution 提供 runWorkflow / abortWorkflow ---- */
 
   /** 全局 Chat Bar 提交：把自然语言编译为 WorkflowGraph，替换当前画布 */
   const handleGlobalCompile = useCallback(
@@ -921,8 +887,8 @@ export default function WorkspaceProject() {
         executing={executing}
         executionResult={executionResult}
         hasNodeStatuses={Object.keys(nodeStatuses).length > 0}
-        onRun={handleRunWorkflow}
-        onClearStatuses={() => setNodeStatuses({})}
+        onRun={runWorkflow}
+        onClearStatuses={clearNodeStatuses}
       />
 
       {/* 漂浮胶囊工具栏 */}
@@ -991,8 +957,8 @@ export default function WorkspaceProject() {
         <ExecutionLogPanel
           result={executionResult}
           onClose={() => {
-            setExecutionResult(null);
-            setNodeStatuses({});
+            clearExecutionResult();
+            clearNodeStatuses();
           }}
         />
       )}
