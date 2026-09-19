@@ -286,6 +286,7 @@ function FloatingInput({
   value,
   onChange,
   error,
+  type = "text",
   ...rest
 }: FloatingInputProps) {
   const [focused, setFocused] = useState(false);
@@ -299,6 +300,7 @@ function FloatingInput({
       <input
         {...rest}
         id={id}
+        type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onFocus={(e) => {

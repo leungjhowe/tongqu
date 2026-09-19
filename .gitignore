@@ -18,6 +18,11 @@ packages/**/src/**/*.d.ts
 apps/**/src/**/*.js
 apps/**/src/**/*.d.ts
 
+# Hand-written ambient declarations live alongside source files and must
+# be tracked (not emitted by tsc).
+!apps/desktop/src/shims.d.ts
+!apps/desktop/src/vite-env.d.ts
+
 # OS / editor
 .DS_Store
 *.log
@@ -38,11 +43,15 @@ test-results/
 playwright-report/
 e2e/screenshots/
 
-# Claude Code
-.claude/plans/
+# Claude Code (agents, plans, my notes, settings — all personal)
+/.claude/
 
 # Local history
 .history/
 
 e2e/node-size.spec.ts
+
+# Local screenshots from interactive testing / debugging
+# (intentionally kept on disk, not committed)
+screenshots/
 e2e-node-size-result.png
