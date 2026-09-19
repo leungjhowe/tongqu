@@ -36,17 +36,13 @@ import WorkflowToolbar from "@/components/workflow/WorkflowToolbar";
 import GlobalChatBar from "@/components/workflow/GlobalChatBar";
 import RunStatusToolbar from "@/components/workflow/RunStatusToolbar";
 import ExecutionLogPanel from "@/components/workflow/ExecutionLogPanel";
-import type { HistoryEntry } from "@/components/workflow/HistoryPanel";
 import {
   EMPTY_GRAPH,
   serializeGraph,
   parseGraphData,
   nextNodeId,
-  nextHistoryId,
 } from "@/lib/workflowSerialize";
-
-/** 历史条目上限 */
-const HISTORY_LIMIT = 50;
+import { useWorkflowHistory } from "@/hooks/useWorkflowHistory";
 
 /** 防抖保存间隔（毫秒）。 */
 const SAVE_DEBOUNCE_MS = 1500;
@@ -257,8 +253,7 @@ export default function WorkspaceProject() {
     () => new Set()
   );
 
-  // 操作历史（最多 HISTORY_LIMIT 条）
-  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  // 操作历史（最多 HISTORY_LIMIT 条）— 见 useWorkflowHistory() 在 updateGraph 之后定义
 
   // 工作流执行状态
   const [executing, setExecuting] = useState(false);
@@ -349,6 +344,15 @@ export default function WorkspaceProject() {
     [persistGraph],
   );
 
+  /** 工作流操作历史（hook — 抽到 useWorkflowHistory） */
+  const {
+    history,
+    pushHistory,
+    recordNodeMove,
+    restoreHistory,
+    clearHistory,
+  } = useWorkflowHistory(graphRef, updateGraph, setActiveNodeId);
+
   /** 防抖生成并保存缩略图。 */
   const scheduleThumbnail = useCallback((next: WorkflowGraph) => {
     if (thumbTimerRef.current) clearTimeout(thumbTimerRef.current);
@@ -363,25 +367,6 @@ export default function WorkspaceProject() {
       });
     }, THUMB_DEBOUNCE_MS);
   }, [id]);
-
-  /** 追加一条历史记录（保留 snapshot 以便恢复） */
-  const pushHistory = useCallback(
-    (type: HistoryEntry["type"], description: string) => {
-      setHistory((prev) => {
-        const entry: HistoryEntry = {
-          id: nextHistoryId(),
-          ts: Date.now(),
-          type,
-          description,
-          // 深拷贝当前 graph 快照（用于恢复）
-          snapshot: structuredClone(graphRef.current),
-        };
-        const next = [entry, ...prev];
-        return next.slice(0, HISTORY_LIMIT);
-      });
-    },
-    []
-  );
 
   useEffect(() => {
     if (!id) return;
@@ -606,24 +591,10 @@ export default function WorkspaceProject() {
     (nodeId: string, position: { x: number; y: number }) => {
       setNodeDragging(false);
       handleUpdateNode(nodeId, { position });
-      // 拖动结束也记一条（轻量描述，不记录 snapshot 以免频繁）
-      setHistory((prev) => {
-        // 避免过于频繁：若最近一条也是拖动类且 < 1s，则跳过
-        const last = prev[0];
-        if (last && last.type === "update-node" && last.description.startsWith("移动节点") && Date.now() - last.ts < 1000) {
-          return prev;
-        }
-        const entry: HistoryEntry = {
-          id: nextHistoryId(),
-          ts: Date.now(),
-          type: "update-node",
-          description: `移动节点 ${nodeId}`,
-          snapshot: structuredClone(graphRef.current),
-        };
-        return [entry, ...prev].slice(0, HISTORY_LIMIT);
-      });
+      // 拖动结束也记一条（hook 内部负责节流：< 1s 跳过）
+      recordNodeMove(nodeId);
     },
-    [handleUpdateNode]
+    [handleUpdateNode, recordNodeMove]
   );
 
   // AbortController — 用于中断 AI 回复
@@ -899,20 +870,7 @@ export default function WorkspaceProject() {
     });
   }, []);
 
-  /* ---- 历史恢复 ---- */
-  const handleRestoreHistory = useCallback(
-    (entry: HistoryEntry) => {
-      if (entry.snapshot) {
-        updateGraph(entry.snapshot);
-        setActiveNodeId(null);
-      }
-    },
-    [updateGraph],
-  );
-
-  const handleClearHistory = useCallback(() => {
-    setHistory([]);
-  }, []);
+  /* ---- 历史恢复 ---- 由 useWorkflowHistory 提供 restoreHistory / clearHistory ---- */
 
   /* ---- 工作流执行 ---- */
   const handleRunWorkflow = useCallback(async () => {
@@ -1042,8 +1000,8 @@ export default function WorkspaceProject() {
           nodes={graph.nodes}
           onSelectNode={handleFocusNode}
           history={history}
-          onRestoreHistory={handleRestoreHistory}
-          onClearHistory={handleClearHistory}
+          onRestoreHistory={restoreHistory}
+          onClearHistory={clearHistory}
           graphName={project?.name || graph.name}
           onExport={handleExport}
         />
