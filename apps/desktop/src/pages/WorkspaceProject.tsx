@@ -41,6 +41,8 @@ import { useWorkflowHistory } from "@/hooks/useWorkflowHistory";
 import { useWorkflowPersistence } from "@/hooks/useWorkflowPersistence";
 import { useWorkflowExecution } from "@/hooks/useWorkflowExecution";
 import { useNodeChat } from "@/hooks/useNodeChat";
+import { useNodeFactory } from "@/hooks/useNodeFactory";
+import { useNodeCRUD } from "@/hooks/useNodeCRUD";
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
@@ -303,6 +305,35 @@ export default function WorkspaceProject() {
     abortChat: handleAbort,
   } = useNodeChat({ graphRef, updateGraph });
 
+  /** 节点创建工厂 — 抽到 useNodeFactory（位置算法 + 默认参数表） */
+  const { addNode: handleAddNode } = useNodeFactory({
+    graphRef,
+    updateGraph,
+    pushHistory,
+    viewportCenterRef,
+    onAdded: setActiveNodeId,
+  });
+
+  /** 节点 / 连线 CRUD — 抽到 useNodeCRUD */
+  const {
+    updateNode: handleUpdateNode,
+    deleteNode: handleDeleteNodeRaw,
+    connect: handleConnect,
+    deleteEdge: handleDeleteEdge,
+    focusNode: handleFocusNode,
+  } = useNodeCRUD({
+    graphRef,
+    updateGraph,
+    pushHistory,
+    setActiveNodeId,
+    focusNodeRef,
+  });
+  /** useNodeCRUD 抽走之后 deleteNode 签名从 `() => void` 改为 `(nodeId: string) => void`，
+   * 这里适配原来的使用点（keydown useEffect 依赖 activeNodeId）。 */
+  const handleDeleteNode = useCallback(() => {
+    if (activeNodeId) handleDeleteNodeRaw(activeNodeId);
+  }, [activeNodeId, handleDeleteNodeRaw]);
+
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
@@ -333,19 +364,6 @@ export default function WorkspaceProject() {
       cancelled = true;
     };
   }, [id]);
-
-  /** 更新节点局部字段（title/type/params） */
-  const handleUpdateNode = useCallback(
-    (nodeId: string, patch: Partial<WorkflowNode>) => {
-      updateGraph((prev) => ({
-        ...prev,
-        nodes: prev.nodes.map((n) =>
-          n.id === nodeId ? { ...n, ...patch } : n
-        ),
-      }));
-    },
-    [updateGraph]
-  );
 
   /** 双击地图节点 / 点放大按钮 → 跳转到全屏地图页，带上节点上下文 */
   const handleMaximizeNode = useCallback(
@@ -417,95 +435,6 @@ export default function WorkspaceProject() {
     navigate(location.pathname, { replace: true, state: null });
   }, [project, loading, navigate, handleMapLayersChange]);
 
-  /** 从左侧工具栏新增节点 */
-  const handleAddNode = useCallback((_type: WorkflowNode["type"]) => {
-    const nodeId = nextNodeId();
-    const nodeSize = 325;
-    const baseOffset = 50;
-    const randomRange = 30;
-
-    // 计算视口中心（flow 坐标）
-    const center = viewportCenterRef.current?.() ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 };
-    // 节点左上角 = 中心 - 半宽
-    const cx = center.x - nodeSize / 2;
-    const cy = center.y - nodeSize / 2;
-
-    const currentNodes = graphRef.current.nodes;
-    let position: { x: number; y: number };
-
-    if (currentNodes.length === 0) {
-      // 空画布：正中间
-      position = { x: cx, y: cy };
-    } else {
-      // 逆时针 4 方位偏移: 左上 → 右上 → 右下 → 左下
-      const cycle = (currentNodes.length - 1) % 4;
-      const randX = (Math.random() - 0.5) * 2 * randomRange;
-      const randY = (Math.random() - 0.5) * 2 * randomRange;
-      switch (cycle) {
-        case 0: // 左上
-          position = { x: cx - baseOffset + randX, y: cy - baseOffset + randY };
-          break;
-        case 1: // 右上
-          position = { x: cx + baseOffset + randX, y: cy - baseOffset + randY };
-          break;
-        case 2: // 右下
-          position = { x: cx + baseOffset + randX, y: cy + baseOffset + randY };
-          break;
-        case 3: // 左下
-        default:
-          position = { x: cx - baseOffset + randX, y: cy + baseOffset + randY };
-          break;
-      }
-    }
-
-    // 根据节点类型生成默认参数（统一 325px 尺寸）
-    const getNodeDefaults = (type: WorkflowNode["type"]): { title: string; params: Record<string, unknown> } => {
-      const base = { width: 325, height: 325 };
-      switch (type) {
-        case 'text': case 'data': case 'text-gen':
-          return { title: type === 'text-gen' ? 'AI 文本' : '文本节点', params: { content: '', ...base } };
-        case 'image':
-          return { title: '图片节点', params: { src: '', ...base } };
-        case 'file':
-          return { title: '文件节点', params: { name: '', size: 0, mimeType: '', ...base } };
-        case 'map-data':
-          return { title: '地图数据', params: { layers: [], center: [116.4, 39.9], zoom: 10, ...base } };
-        case 'convert':
-          return { title: '格式转换', params: { from: 'csv', to: 'json', ...base } };
-        case 'filter':
-          return { title: '数据过滤', params: { conditions: [], logic: 'and', ...base } };
-        case 'aggregate':
-          return { title: '数据聚合', params: { groupBy: [], aggregations: [], ...base } };
-        case 'export-file': case 'export-json':
-          return { title: '文件导出', params: { format: 'json', fileName: 'export', ...base } };
-        case 'map':
-          return { title: '地图视图', params: { layers: [], center: [116.4, 39.9], zoom: 10, ...base } };
-        case 'chart':
-          return { title: '图表视图', params: { type: 'bar', x: '', y: '', ...base } };
-        case 'table':
-          return { title: '表格视图', params: { columns: [], pageSize: 10, ...base } };
-        default:
-          return { title: type, params: { ...base } };
-      }
-    };
-    const defaults = getNodeDefaults(_type);
-    const newNode: WorkflowNode = {
-      id: nodeId,
-      type: _type,
-      title: defaults.title,
-      params: defaults.params,
-      position,
-    };
-    updateGraph((prev) => ({
-      ...prev,
-      nodes: [...prev.nodes, newNode],
-    }));
-    requestAnimationFrame(() => {
-      setActiveNodeId(nodeId);
-    });
-    pushHistory("add-node", `新增${newNode.title} (${newNode.id})`);
-  }, [pushHistory, updateGraph]);
-
   /** 单击节点：选中（同时激活编辑器） */
   const handleNodeClick = useCallback((nodeId: string) => {
     setActiveNodeId(nodeId);
@@ -563,18 +492,6 @@ export default function WorkspaceProject() {
     reader.readAsDataURL(file);
   }, [updateGraph, handleUpdateNode]);
 
-  // 删除选中节点
-  const handleDeleteNode = useCallback(() => {
-    if (!activeNodeId) return;
-    updateGraph((prev) => ({
-      ...prev,
-      nodes: prev.nodes.filter((n) => n.id !== activeNodeId),
-      edges: prev.edges.filter((e) => e.source !== activeNodeId && e.target !== activeNodeId),
-    }));
-    setActiveNodeId(null);
-    pushHistory("delete-node", `删除节点 ${activeNodeId}`);
-  }, [activeNodeId, updateGraph, pushHistory]);
-
   // 键盘事件 — Delete 删除选中节点
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -600,54 +517,7 @@ export default function WorkspaceProject() {
 
   /** 节点草稿 / 发送 / 中止 — 由 useNodeChat() hook 提供 */
 
-  /* ---- 连线处理（带历史） ---- */
-  const handleConnect = useCallback(
-    (c: {
-      source: string | null;
-      target: string | null;
-      sourceHandle?: string | null;
-      targetHandle?: string | null;
-    }) => {
-      if (!c.source || !c.target || c.source === c.target) return;
-      const id = `edge-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      updateGraph((prev) => ({
-        ...prev,
-        edges: [
-          ...prev.edges,
-          {
-            id,
-            source: c.source!,
-            target: c.target!,
-            sourceHandle: c.sourceHandle ?? undefined,
-            targetHandle: c.targetHandle ?? undefined,
-          },
-        ],
-      }));
-      pushHistory("add-edge", `新增连线 ${c.source} → ${c.target}`);
-    },
-    [pushHistory, updateGraph]
-  );
-
-  const handleDeleteEdge = useCallback(
-    (edgeId: string) => {
-      updateGraph((prev) => ({
-        ...prev,
-        edges: prev.edges.filter((e) => e.id !== edgeId),
-      }));
-      pushHistory("delete-edge", `删除连线 ${edgeId}`);
-    },
-    [pushHistory, updateGraph]
-  );
-
-  /* ---- 节点聚焦（搜索面板选中后飞到节点） ---- */
-  const handleFocusNode = useCallback((nodeId: string) => {
-    setActiveNodeId(nodeId);
-    // 等 React 状态更新后执行 fly-to（下一帧）
-    requestAnimationFrame(() => {
-      focusNodeRef.current?.(nodeId);
-    });
-  }, []);
-
+  /* ---- 连线 / 删除 / 聚焦 / 更新 全部由 useNodeCRUD 提供 ---- */
   /* ---- 历史恢复 ---- 由 useWorkflowHistory 提供 restoreHistory / clearHistory ---- */
 
   /* ---- 工作流执行 ---- 由 useWorkflowExecution 提供 runWorkflow / abortWorkflow ---- */
