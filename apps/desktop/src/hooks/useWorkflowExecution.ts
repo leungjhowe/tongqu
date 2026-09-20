@@ -84,6 +84,7 @@ export function useWorkflowExecution({
             });
             return {
               fileName: res.filePath ?? `${input.title ?? 'workflow'}.pptx`,
+              // TODO: 等 export-core 返回 size 后透传；目前 hook 不知道文件大小
               size: 0,
             };
           },
