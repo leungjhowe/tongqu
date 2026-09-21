@@ -37,7 +37,7 @@
   "devDependencies": {
     "@types/react": "^18.3.11",
     "@types/react-dom": "^18.3.0",
-    "sass": "^1.79.4",
+    "sass": "^1.104.1",
     "typescript": "^5.5.4"
   }
 }

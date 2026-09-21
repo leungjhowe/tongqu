@@ -24,13 +24,13 @@
     "@tongqu/asset-core": "workspace:^",
     "@tongqu/shared": "workspace:*",
     "@tongqu/workflow-core": "workspace:*",
-    "@xyflow/react": "^12.11.2",
+    "@xyflow/react": "^12.11.6",
     "lucide-react": "^1.47.0",
     "react-dropzone": "^15.0.0",
     "react-mentions": "^4.4.10",
     "react-speech-recognition": "^4.0.1",
     "remark-gfm": "^4.0.1",
-    "streamdown": "^2.5.0"
+    "streamdown": "^2.6.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.11",
