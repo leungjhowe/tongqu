@@ -56,7 +56,7 @@
     "@unocss/preset-uno": "^0.62.4",
     "@unocss/reset": "^0.62.4",
     "@vitejs/plugin-react": "^4.3.2",
-    "happy-dom": "^15",
+    "happy-dom": "^20.14.5",
     "sass": "^1.104.1",
     "typescript": "^5.5.4",
     "unocss": "^0.62.4",
