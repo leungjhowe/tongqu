@@ -36,6 +36,7 @@ import { useNodeChat } from "@/hooks/useNodeChat";
 import { useNodeFactory } from "@/hooks/useNodeFactory";
 import { useNodeCRUD } from "@/hooks/useNodeCRUD";
 import { useExport } from "@/hooks/useExport";
+import { useCompiledGraph } from "@/hooks/useCompiledGraph";
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
@@ -516,22 +517,10 @@ export default function WorkspaceProject() {
   /* ---- 工作流执行 ---- 由 useWorkflowExecution 提供 runWorkflow / abortWorkflow ---- */
 
   /** 全局 Chat Bar 提交：把自然语言编译为 WorkflowGraph，替换当前画布 */
-  const handleGlobalCompile = useCallback(
-    (compiledGraph: WorkflowGraph, explanation: string) => {
-      // 强制布局（即使 LLM 没给 position 也保证能看）
-      const nodesWithLayout = compiledGraph.nodes.map((n, i) => ({
-        ...n,
-        position: n.position ?? { x: i * 360, y: 0 },
-      }));
-      const next: WorkflowGraph = {
-        ...compiledGraph,
-        nodes: nodesWithLayout,
-      };
-      updateGraph(next);
-      pushHistory('compile', `AI 编译：${explanation.slice(0, 50)}`);
-    },
-    [updateGraph, pushHistory],
-  );
+  const { compileGraph: handleGlobalCompile } = useCompiledGraph({
+    updateGraph,
+    pushHistory,
+  });
 
   /* ---- 导出处理 ---- */
   const { handleExport } = useExport({ graph, fileName: project?.name });
