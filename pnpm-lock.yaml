@@ -155,7 +155,7 @@ importers:
         specifier: ^1.104.1
         version: 1.104.1
       typescript:
-        specifier: ^5.5.4
+        specifier: ^5.9.3
         version: 5.9.3
       unocss:
         specifier: ^0.62.4
@@ -180,7 +180,7 @@ importers:
         version: link:../workflow-core
     devDependencies:
       typescript:
-        specifier: ^5.5.4
+        specifier: ^5.9.3
         version: 5.9.3
 
   packages/asset-core:
@@ -190,7 +190,7 @@ importers:
         version: link:../shared
     devDependencies:
       typescript:
-        specifier: ^5.5.4
+        specifier: ^5.9.3
         version: 5.9.3
 
   packages/data-core:
@@ -221,7 +221,7 @@ importers:
         specifier: ^0.31.10
         version: 0.31.10
       typescript:
-        specifier: ^5.5.4
+        specifier: ^5.9.3
         version: 5.9.3
 
   packages/export-core:
@@ -249,7 +249,7 @@ importers:
         version: 4.0.1
     devDependencies:
       typescript:
-        specifier: ^5.5.4
+        specifier: ^5.9.3
         version: 5.9.3
 
   packages/gis-core:
@@ -262,13 +262,13 @@ importers:
         version: 10.10.0
     devDependencies:
       typescript:
-        specifier: ^5.5.4
+        specifier: ^5.9.3
         version: 5.9.3
 
   packages/shared:
     devDependencies:
       typescript:
-        specifier: ^5.5.4
+        specifier: ^5.9.3
         version: 5.9.3
 
   packages/ui:
@@ -305,7 +305,7 @@ importers:
         specifier: ^1.104.1
         version: 1.104.1
       typescript:
-        specifier: ^5.5.4
+        specifier: ^5.9.3
         version: 5.9.3
 
   packages/workflow-core:
@@ -315,7 +315,7 @@ importers:
         version: link:../shared
     devDependencies:
       typescript:
-        specifier: ^5.5.4
+        specifier: ^5.9.3
         version: 5.9.3
 
   packages/workflow-ui:
@@ -367,7 +367,7 @@ importers:
         specifier: ^18.3.0
         version: 18.3.7(@types/react@18.3.31)
       typescript:
-        specifier: ^5.5.4
+        specifier: ^5.9.3
         version: 5.9.3
 
 packages:

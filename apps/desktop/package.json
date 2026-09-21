@@ -58,7 +58,7 @@
     "@vitejs/plugin-react": "^5.2.0",
     "happy-dom": "^20.14.5",
     "sass": "^1.104.1",
-    "typescript": "^5.5.4",
+    "typescript": "^5.9.3",
     "unocss": "^0.62.4",
     "vite": "^6.4.3",
     "vitest": "^5.0.1"
