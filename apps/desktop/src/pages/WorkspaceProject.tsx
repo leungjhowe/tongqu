@@ -27,7 +27,6 @@ import {
   EMPTY_GRAPH,
   serializeGraph,
   parseGraphData,
-  nextNodeId,
 } from "@/lib/workflowSerialize";
 import { useWorkflowHistory } from "@/hooks/useWorkflowHistory";
 import { useWorkflowPersistence } from "@/hooks/useWorkflowPersistence";
@@ -37,6 +36,7 @@ import { useNodeFactory } from "@/hooks/useNodeFactory";
 import { useNodeCRUD } from "@/hooks/useNodeCRUD";
 import { useExport } from "@/hooks/useExport";
 import { useCompiledGraph } from "@/hooks/useCompiledGraph";
+import { useCanvasDrop } from "@/hooks/useCanvasDrop";
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
@@ -461,30 +461,12 @@ export default function WorkspaceProject() {
   const screenToFlowPosRef = useRef<((pos: { x: number; y: number }) => { x: number; y: number }) | null>(null);
 
   // 画布拖放图片创建节点 — 放在鼠标位置
-  const handleCanvasDrop = useCallback((e: React.DragEvent) => {
-    const file = e.dataTransfer.files?.[0];
-    if (!file || !file.type.startsWith('image/')) return;
-    e.preventDefault();
-    const nodeId = nextNodeId();
-    const nodeSize = 325;
-    const flowPos = screenToFlowPosRef.current?.({ x: e.clientX, y: e.clientY }) ?? { x: e.clientX, y: e.clientY };
-    const position = { x: flowPos.x - nodeSize / 2, y: flowPos.y - nodeSize / 2 };
-    const newNode: WorkflowNode = {
-      id: nodeId,
-      type: 'image',
-      title: '图片节点',
-      params: { src: '', width: 325, height: 325 },
-      position,
-    };
-    updateGraph((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
-    setActiveNodeId(nodeId);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      handleUpdateNode(nodeId, { params: { src: dataUrl, name: file.name, size: file.size, mimeType: file.type, width: 325, height: 325 } });
-    };
-    reader.readAsDataURL(file);
-  }, [updateGraph, handleUpdateNode]);
+  const { handleDrop: handleCanvasDrop } = useCanvasDrop({
+    updateGraph: updateGraph as never,
+    setActiveNodeId,
+    handleUpdateNode,
+    screenToFlowPosRef,
+  });
 
   // 键盘事件 — Delete 删除选中节点
   useEffect(() => {
