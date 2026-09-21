@@ -37,6 +37,7 @@ import { useNodeCRUD } from "@/hooks/useNodeCRUD";
 import { useExport } from "@/hooks/useExport";
 import { useCompiledGraph } from "@/hooks/useCompiledGraph";
 import { useCanvasDrop } from "@/hooks/useCanvasDrop";
+import { useMapSyncBack } from "@/hooks/useMapSyncBack";
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
@@ -381,53 +382,16 @@ export default function WorkspaceProject() {
     [id, navigate],
   );
 
-  /** MapPage 上传 GeoJSON 后同步回画布 → 更新节点的 params.layers */
-  const handleMapLayersChange = useCallback(
-    (nodeId: string, layers: unknown[]) => {
-      updateGraph((g) => ({
-        ...g,
-        nodes: g.nodes.map((n) =>
-          n.id === nodeId
-            ? { ...n, params: { ...n.params, layers: layers as never[] } }
-            : n,
-        ),
-      }));
-      pushHistory('other', `同步地图图层 (${layers.length} 个)`);
-    },
-    [updateGraph, pushHistory],
-  );
-
-  // 暂存 MapPage 回流数据，等待 graph 加载完成后应用
-  const pendingMapSyncRef = useRef<{ nodeId: string; layers: unknown[] } | null>(null);
-
-  // 监听 MapPage 回流：location.state.fromMap
-  // 重要：必须在 graph 已加载后才能应用，不然会用 EMPTY_GRAPH 的空 nodes 把 graph_data 覆盖成空
-  useEffect(() => {
-    const state = location.state as
-      | { fromMap?: boolean; nodeId?: string; layers?: unknown[] }
-      | null;
-    if (!state?.fromMap || !state.nodeId || !Array.isArray(state.layers)) return;
-    // 如果 graph 已加载且包含目标节点 → 直接应用；否则暂存等 graph 加载
-    const targetExists = graphRef.current.nodes.some((n) => n.id === state.nodeId);
-    if (targetExists) {
-      handleMapLayersChange(state.nodeId, state.layers);
-      navigate(location.pathname, { replace: true, state: null });
-    } else {
-      pendingMapSyncRef.current = { nodeId: state.nodeId, layers: state.layers };
-    }
-  }, [location.state, location.pathname, navigate, handleMapLayersChange]);
-
-  // loadProject 完成后，检查暂存的回流
-  useEffect(() => {
-    if (!project || loading) return;
-    const pending = pendingMapSyncRef.current;
-    if (!pending) return;
-    const targetExists = graphRef.current.nodes.some((n) => n.id === pending.nodeId);
-    if (!targetExists) return;
-    handleMapLayersChange(pending.nodeId, pending.layers);
-    pendingMapSyncRef.current = null;
-    navigate(location.pathname, { replace: true, state: null });
-  }, [project, loading, navigate, handleMapLayersChange]);
+  // MapPage → WorkspaceProject 回流同步（暂存 + 自动应用）
+  useMapSyncBack({
+    location,
+    navigate,
+    project,
+    loading,
+    graphRef,
+    updateGraph: updateGraph as never,
+    pushHistory,
+  });
 
   /** 单击节点：选中（同时激活编辑器） */
   const handleNodeClick = useCallback((nodeId: string) => {
