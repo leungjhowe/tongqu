@@ -4,7 +4,6 @@ import { ReactFlowProvider, type NodeChange, useReactFlow } from "@xyflow/react"
 import {
   WorkflowCanvas,
   AIChatPanel,
-  renderThumbnailToDataUrl,
   collectUpstreamContext,
   type NodeChatMessage,
   type AIInputPayload,
@@ -20,13 +19,6 @@ import {
   type WorkflowNode,
   type NodeExecutionStatus,
 } from "@tongqu/workflow-core";
-import {
-  exportWorkflowJson,
-  exportWorkflowPng,
-  exportWorkflowPdf,
-  exportWorkflowPpt,
-  type ExportFormat,
-} from "@tongqu/export-core";
 import WorkflowToolbar from "@/components/workflow/WorkflowToolbar";
 import GlobalChatBar from "@/components/workflow/GlobalChatBar";
 import RunStatusToolbar from "@/components/workflow/RunStatusToolbar";
@@ -43,6 +35,7 @@ import { useWorkflowExecution } from "@/hooks/useWorkflowExecution";
 import { useNodeChat } from "@/hooks/useNodeChat";
 import { useNodeFactory } from "@/hooks/useNodeFactory";
 import { useNodeCRUD } from "@/hooks/useNodeCRUD";
+import { useExport } from "@/hooks/useExport";
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
@@ -541,38 +534,7 @@ export default function WorkspaceProject() {
   );
 
   /* ---- 导出处理 ---- */
-  const handleExport = useCallback(
-    async (format: ExportFormat) => {
-      const name = project?.name || graph.name || "workflow";
-      try {
-        if (format === "json" || format === "both") {
-          const res = await exportWorkflowJson(graph, name);
-          if (!res.success) console.warn("[export] JSON 导出失败:", res.error);
-        }
-        if (format === "png" || format === "both") {
-          // 生成较大尺寸的缩略图用于 PNG 导出
-          const dataUrl = renderThumbnailToDataUrl(graph, 1280, 800);
-          if (dataUrl) {
-            const res = await exportWorkflowPng(dataUrl, name);
-            if (!res.success) console.warn("[export] PNG 导出失败:", res.error);
-          } else {
-            console.warn("[export] PNG 渲染失败");
-          }
-        }
-        if (format === "pdf" || format === "ppt") {
-          // 生成中等尺寸缩略图用于嵌入
-          const dataUrl = renderThumbnailToDataUrl(graph, 1280, 800);
-          const opts = { graph, format, fileName: name, pngDataUrl: dataUrl ?? undefined };
-          const res =
-            format === "pdf" ? await exportWorkflowPdf(opts) : await exportWorkflowPpt(opts);
-          if (!res.success) console.warn(`[export] ${format.toUpperCase()} 导出失败:`, res.error);
-        }
-      } catch (err) {
-        console.warn("[export] 导出异常:", err);
-      }
-    },
-    [graph, project?.name],
-  );
+  const { handleExport } = useExport({ graph, fileName: project?.name });
 
   if (loading) {
     return (
