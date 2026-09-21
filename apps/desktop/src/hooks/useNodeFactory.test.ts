@@ -190,4 +190,76 @@ describe('useNodeFactory', () => {
       expect(pos.y).toBeCloseTo(200 - 162.5, 1);
     });
   });
+
+  describe('位置算法 4 cycle 覆盖', () => {
+    // Mock Math.random 让 ±30 随机扰动可预测
+    beforeEach(() => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.5); // (0.5 - 0.5) * 2 * 30 = 0
+    });
+
+    it('cycle=1（右上）：count=2', () => {
+      const pos = __test.calcPosition(() => ({ x: 500, y: 400 }), 2);
+      // (count-1)%4 = 1 → cx + 50, cy - 50
+      // cx = 500 - 162.5 = 337.5, cy = 400 - 162.5 = 237.5
+      expect(pos.x).toBeCloseTo(337.5 + 50, 1);
+      expect(pos.y).toBeCloseTo(237.5 - 50, 1);
+    });
+
+    it('cycle=2（右下）：count=3', () => {
+      const pos = __test.calcPosition(() => ({ x: 500, y: 400 }), 3);
+      expect(pos.x).toBeCloseTo(337.5 + 50, 1);
+      expect(pos.y).toBeCloseTo(237.5 + 50, 1);
+    });
+  });
+
+  describe('getNodeDefaults 全部 type 覆盖', () => {
+    it('file 节点默认 name/size/mimeType', () => {
+      const d = __test.getNodeDefaults('file');
+      expect(d.title).toBe('文件节点');
+      expect(d.params.name).toBe('');
+      expect(d.params.size).toBe(0);
+      expect(d.params.mimeType).toBe('');
+    });
+
+    it('filter 节点默认空 conditions + and 逻辑', () => {
+      const d = __test.getNodeDefaults('filter');
+      expect(d.title).toBe('数据过滤');
+      expect(d.params.conditions).toEqual([]);
+      expect(d.params.logic).toBe('and');
+    });
+
+    it('aggregate 节点默认空 groupBy/aggregations', () => {
+      const d = __test.getNodeDefaults('aggregate');
+      expect(d.title).toBe('数据聚合');
+      expect(d.params.groupBy).toEqual([]);
+      expect(d.params.aggregations).toEqual([]);
+    });
+
+    it('export-file / export-json 都是"文件导出"', () => {
+      expect(__test.getNodeDefaults('export-file').title).toBe('文件导出');
+      expect(__test.getNodeDefaults('export-json').title).toBe('文件导出');
+    });
+
+    it('map 节点用北京中心', () => {
+      const d = __test.getNodeDefaults('map');
+      expect(d.title).toBe('地图视图');
+      expect(d.params.center).toEqual([116.4, 39.9]);
+    });
+
+    it('chart 节点默认 bar 图', () => {
+      const d = __test.getNodeDefaults('chart');
+      expect(d.title).toBe('图表视图');
+      expect(d.params.type).toBe('bar');
+    });
+
+    it('table 节点默认 pageSize=10', () => {
+      const d = __test.getNodeDefaults('table');
+      expect(d.title).toBe('表格视图');
+      expect(d.params.pageSize).toBe(10);
+    });
+
+    it('data 节点复用 text 模板', () => {
+      expect(__test.getNodeDefaults('data').title).toBe('文本节点');
+    });
+  });
 });

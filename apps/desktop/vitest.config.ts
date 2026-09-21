@@ -32,13 +32,12 @@ export default defineConfig({
         '**/*.test.tsx',
         '**/*.d.ts',
       ],
-      // 阈值（渐进式提高，先低后高）
+      // 阈值（当前覆盖 98%+ / 88%+ branches）
       thresholds: {
-        // 当前覆盖：hooks 100% / utils 高 / packages 中
-        lines: 60,
-        functions: 60,
-        branches: 60,
-        statements: 60,
+        lines: 90,
+        functions: 90,
+        branches: 85,
+        statements: 90,
       },
     },
   },
