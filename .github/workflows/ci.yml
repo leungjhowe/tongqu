@@ -38,7 +38,24 @@ jobs:
         run: pnpm -r --filter @tongqu/* lint
 
       - name: Run desktop unit tests (vitest)
-        run: pnpm --filter @tongqu/desktop test
+        run: pnpm --filter @tongqu/desktop test:coverage
+
+      - name: Upload coverage to Codecov
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: codecov/codecov-action@v4
+        with:
+          files: apps/desktop/coverage/lcov.info
+          fail_ci_if_error: false
+          verbose: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Upload coverage artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: apps/desktop/coverage/
+          retention-days: 14
 
       - name: Build all packages
         run: pnpm -r --filter @tongqu/* build

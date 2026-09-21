@@ -15,6 +15,32 @@ export default defineConfig({
     fileParallelism: false,
     // hooks 内部用 console.warn — 静默避免测试输出污染
     onConsoleLog: () => false,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html', 'json-summary', 'lcov'],
+      reportsDirectory: './coverage',
+      // 覆盖 src/hooks (核心业务逻辑) + src/lib
+      // packages/* 不在此报告 — 它们通过 alias 加载，v8 provider 不把
+      // workspace 外的文件计入。packages 覆盖率由各自测试套件报告。
+      include: [
+        'src/hooks/**',
+        'src/lib/**',
+      ],
+      // 排除类型定义 / 测试文件 / 入口
+      exclude: [
+        '**/*.test.ts',
+        '**/*.test.tsx',
+        '**/*.d.ts',
+      ],
+      // 阈值（渐进式提高，先低后高）
+      thresholds: {
+        // 当前覆盖：hooks 100% / utils 高 / packages 中
+        lines: 60,
+        functions: 60,
+        branches: 60,
+        statements: 60,
+      },
+    },
   },
   resolve: {
     alias: {
