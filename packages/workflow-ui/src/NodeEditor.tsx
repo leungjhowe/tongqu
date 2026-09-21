@@ -44,7 +44,7 @@ function renderMarkdown(text: string, fontSize: number): React.ReactNode {
     if (hMatch) {
       flushList();
       const level = hMatch[1].length;
-      const Tag = level === 1 ? 'h3' : level === 2 ? 'h4' : 'h5' as keyof JSX.IntrinsicElements;
+      const Tag = level === 1 ? 'h3' : level === 2 ? 'h4' : 'h5' as keyof React.JSX.IntrinsicElements;
       elements.push(<Tag key={`h-${i}`} style={{ fontSize: `${fontSize * (level === 1 ? 1.3 : level === 2 ? 1.15 : 1.05)}px`, fontWeight: 600, margin: `${fontSize * 0.3}px 0 ${fontSize * 0.15}px`, lineHeight: '1.4' }}>{renderInline(hMatch[2])}</Tag>);
       continue;
     }

@@ -36,7 +36,7 @@ interface ConnectionOverlayProps {
     sourceHandle: string;
     targetHandle: string;
   }) => void;
-  containerRef: React.RefObject<HTMLElement>;
+  containerRef: React.RefObject<HTMLElement | null>;
 }
 
 const SNAP_DISTANCE = 60;

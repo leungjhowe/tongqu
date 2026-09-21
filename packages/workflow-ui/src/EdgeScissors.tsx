@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 
 interface EdgeScissorsProps {
   onDeleteEdge: (edgeId: string) => void;
-  containerRef: React.RefObject<HTMLElement>;
+  containerRef: React.RefObject<HTMLElement | null>;
 }
 
 interface ScissorsState {
