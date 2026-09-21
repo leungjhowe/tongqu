@@ -222,6 +222,133 @@ describe('useNodeChat', () => {
       const updated = graphRef.current.nodes[0];
       expect(updated?.params.src).toBe('data:image/png;base64,AAA');
     });
+
+    it('上游有 image 时传给 generateImage.image 作为图生图输入', async () => {
+      const node = makeNode({ id: 'img1', type: 'image', params: {} });
+      const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn();
+      vi.mocked(collectUpstreamContext).mockReturnValue({
+        texts: [],
+        images: [{ nodeId: 'upstream', title: '上游图片', src: 'data:image/png;base64,UPSTREAM' }],
+        files: [],
+        data: [],
+        mapLayers: [],
+      });
+      vi.mocked(llm.generateImage).mockResolvedValue({
+        imageDataUrl: 'data:image/png;base64,OUT',
+        imageUrl: null,
+      });
+
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('img1', '变换风格');
+      });
+
+      const genArgs = vi.mocked(llm.generateImage).mock.calls[0]?.[0];
+      expect(genArgs?.image).toBe('data:image/png;base64,UPSTREAM');
+    });
+
+    it('generateImage 返回 imageUrl（无 imageDataUrl）也能写回', async () => {
+      const node = makeNode({ id: 'img1', type: 'image', params: {} });
+      const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn((updater) => {
+        if (typeof updater === 'function') {
+          const next = updater(graphRef.current);
+          graphRef.current = next;
+        }
+      });
+      vi.mocked(llm.generateImage).mockResolvedValue({
+        imageDataUrl: null,
+        imageUrl: 'https://cdn.example.com/x.png',
+      });
+
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('img1', 'q');
+      });
+
+      const updated = graphRef.current.nodes[0];
+      expect(updated?.params.src).toBe('https://cdn.example.com/x.png');
+    });
+
+    it('generateImage 返回 null dataUrl → AI 消息"图片生成失败"', async () => {
+      const node = makeNode({ id: 'img1', type: 'image', params: {} });
+      const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn();
+      vi.mocked(llm.generateImage).mockResolvedValue({
+        imageDataUrl: null,
+        imageUrl: null,
+      });
+
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('img1', 'q');
+      });
+
+      const msgs = result.current.nodeMessages.get('img1') ?? [];
+      expect(msgs[1]?.content).toBe('图片生成失败');
+    });
+  });
+
+  describe('sendChat - text-gen 节点 + upstream prompt', () => {
+    it('text-gen 节点使用文本生成指令', async () => {
+      const node = makeNode({ id: 'n1', type: 'text-gen', title: '文本生成器' });
+      const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn();
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('n1', 'q');
+      });
+
+      const callArgs = vi.mocked(llm.complete).mock.calls[0]?.[0];
+      const sysContent = callArgs?.messages?.[0]?.content as string;
+      expect(sysContent).toContain('你是文本生成节点');
+      expect(sysContent).toContain('节点：文本生成器 (text-gen)');
+    });
+
+    it('非 text 节点使用 TPS 助手指令', async () => {
+      const node = makeNode({ id: 'n1', type: 'data', title: '数据节点' });
+      const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn();
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('n1', 'q');
+      });
+
+      const callArgs = vi.mocked(llm.complete).mock.calls[0]?.[0];
+      const sysContent = callArgs?.messages?.[0]?.content as string;
+      expect(sysContent).toContain('TPS 交通规划 AI 工作流系统');
+      expect(sysContent).toContain('(data)');
+    });
+
+    it('上游有文本时注入到 system prompt', async () => {
+      const node = makeNode({ id: 'n1', type: 'text' });
+      const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn();
+      vi.mocked(collectUpstreamContext).mockReturnValue({
+        texts: [{ nodeId: 'upstream', title: '上游节点', content: '上游文本' }],
+        images: [],
+        files: [],
+        data: [],
+        mapLayers: [],
+      });
+      vi.mocked(contextToPrompt).mockReturnValue('上游上下文：\n- 上游文本');
+
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('n1', 'q');
+      });
+
+      const callArgs = vi.mocked(llm.complete).mock.calls[0]?.[0];
+      const sysContent = callArgs?.messages?.[0]?.content as string;
+      expect(sysContent).toContain('上游上下文：\n- 上游文本');
+    });
   });
 
   describe('sendChat - 未选模型', () => {
