@@ -170,6 +170,48 @@ describe('useExport', () => {
     expect(warnSpy).toHaveBeenCalledWith('[export] 导出异常:', expect.any(Error));
   });
 
+  it('PNG 导出失败 → console.warn [export] PNG 导出失败', async () => {
+    vi.mocked(exportWorkflowPng).mockResolvedValueOnce({
+      success: false,
+      error: 'PNG 编码错误',
+    });
+    const { result } = renderHook(() => useExport({ graph: makeGraph() }));
+
+    await act(async () => {
+      await result.current.handleExport('png');
+    });
+
+    expect(warnSpy).toHaveBeenCalledWith('[export] PNG 导出失败:', 'PNG 编码错误');
+  });
+
+  it('PDF 导出失败 → console.warn [export] PDF 导出失败', async () => {
+    vi.mocked(exportWorkflowPdf).mockResolvedValueOnce({
+      success: false,
+      error: 'PDF 写入错误',
+    });
+    const { result } = renderHook(() => useExport({ graph: makeGraph() }));
+
+    await act(async () => {
+      await result.current.handleExport('pdf');
+    });
+
+    expect(warnSpy).toHaveBeenCalledWith('[export] PDF 导出失败:', 'PDF 写入错误');
+  });
+
+  it('PPT 导出失败 → console.warn [export] PPT 导出失败', async () => {
+    vi.mocked(exportWorkflowPpt).mockResolvedValueOnce({
+      success: false,
+      error: 'PPT 写入错误',
+    });
+    const { result } = renderHook(() => useExport({ graph: makeGraph() }));
+
+    await act(async () => {
+      await result.current.handleExport('ppt');
+    });
+
+    expect(warnSpy).toHaveBeenCalledWith('[export] PPT 导出失败:', 'PPT 写入错误');
+  });
+
   it('fileName prop 优先于 graph.name', async () => {
     const graph = makeGraph('图名');
     const { result } = renderHook(() =>
