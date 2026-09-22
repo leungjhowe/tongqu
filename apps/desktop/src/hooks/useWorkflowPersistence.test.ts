@@ -194,4 +194,134 @@ describe('useWorkflowPersistence', () => {
     unmount();
     expect(saveProjectGraph).not.toHaveBeenCalled();
   });
+
+  it('saveProjectGraph 抛错时静默 warn（不阻塞后续写入）', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(saveProjectGraph).mockRejectedValueOnce(new Error('DB write failed'));
+    const { graphRef, result } = setup({ initialGraph: graphWith1Node });
+    act(() => {
+      graphRef.current = graphWith1Node;
+      result.current.persistGraph(graphWith1Node);
+    });
+    vi.advanceTimersByTime(1600);
+    // 让 promise 解析 + 触发 catch
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith(
+        '[workspace] 保存图失败:',
+        expect.any(Error),
+      );
+    });
+    warn.mockRestore();
+  });
+
+  it('saveProjectThumbnail 抛错时静默 warn', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(saveProjectThumbnail).mockRejectedValueOnce(new Error('Thumbnail write failed'));
+    const { result } = setup();
+    act(() => {
+      result.current.scheduleThumbnail(graphWith1Node);
+    });
+    vi.advanceTimersByTime(2600);
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith(
+        '[workspace] 保存缩略图失败:',
+        expect.any(Error),
+      );
+    });
+    warn.mockRestore();
+  });
+
+  it('scheduleThumbnail 第二次调用取消上一次 timer', async () => {
+    const { result } = setup();
+    act(() => {
+      result.current.scheduleThumbnail(graphWith1Node);
+    });
+    vi.advanceTimersByTime(1000); // 未到 2500ms
+    expect(renderThumbnailToDataUrl).not.toHaveBeenCalled();
+    // 第二次调用 → 取消第一次 timer，重新调度
+    act(() => {
+      result.current.scheduleThumbnail(graphWith1Node);
+    });
+    vi.advanceTimersByTime(2000); // 总计 3000ms，但第二次 timer 只过了 2000ms
+    expect(renderThumbnailToDataUrl).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(600); // 第二次 timer 过了 2600ms
+    expect(renderThumbnailToDataUrl).toHaveBeenCalledTimes(1);
+    expect(saveProjectThumbnail).toHaveBeenCalledTimes(1);
+  });
+
+  it('DEBUG: 检查 thumbTimerRef.current 在第二次调用时 truthy', async () => {
+    const graphRef = { current: emptyGraph } as MutableRefObject<WorkflowGraph>;
+    // 用 ref 拦截器 — 覆写 scheduleThumbnail 验证
+    const { result } = renderHook(() =>
+      useWorkflowPersistence({ projectId: PROJECT_ID, graphRef }),
+    );
+    // Hook 返回的 scheduleThumbnail 闭包内的 thumbTimerRef 是 hook 内部的 ref
+    // 我们无法直接访问，但通过观察行为推断：
+    // 连续调用 scheduleThumbnail 6 次 → 每次应取消上次
+    for (let i = 0; i < 3; i++) {
+      act(() => {
+        result.current.scheduleThumbnail(graphWith1Node);
+      });
+      vi.advanceTimersByTime(1000);
+    }
+    // 最后一次调用后 advance 2600ms → 只触发 1 次（取消前面所有）
+    vi.advanceTimersByTime(2600);
+    expect(renderThumbnailToDataUrl).toHaveBeenCalledTimes(1);
+    expect(saveProjectThumbnail).toHaveBeenCalledTimes(1);
+  });
+
+  it('timer 触发时 graphRef.current 已被 markSaved 同步 → 跳过写入', async () => {
+    const { graphRef, result } = setup({ initialGraph: emptyGraph });
+    act(() => {
+      result.current.markSaved(emptyGraph);
+    });
+    // 先改 graphRef 再 persistGraph（最新 serialized != emptyGraph serialized）
+    graphRef.current = graphWith1Node;
+    act(() => {
+      result.current.persistGraph(graphWith1Node);
+    });
+    vi.advanceTimersByTime(500); // 未到 1500ms
+    // 在 timer 触发前 markSaved 把 lastSavedRef 同步成 graphWith1Node
+    act(() => {
+      result.current.markSaved(graphWith1Node);
+    });
+    vi.advanceTimersByTime(1500); // timer 触发
+    expect(saveProjectGraph).not.toHaveBeenCalled();
+  });
+
+  it('卸载时 noProjectId → 不 flush', async () => {
+    const graphRef = { current: emptyGraph } as MutableRefObject<WorkflowGraph>;
+    const { result, unmount } = renderHook(() =>
+      useWorkflowPersistence({ projectId: undefined, graphRef }),
+    );
+    graphRef.current = graphWith1Node;
+    act(() => {
+      result.current.persistGraph(graphWith1Node);
+    });
+    vi.advanceTimersByTime(500);
+    unmount();
+    expect(saveProjectGraph).not.toHaveBeenCalled();
+  });
+
+  it('卸载 flush 时 saveProjectGraph 抛错时静默 warn', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(saveProjectGraph).mockRejectedValueOnce(new Error('Unmount flush failed'));
+    const graphRef = { current: emptyGraph } as MutableRefObject<WorkflowGraph>;
+    const { result, unmount } = renderHook(() =>
+      useWorkflowPersistence({ projectId: PROJECT_ID, graphRef }),
+    );
+    graphRef.current = graphWith1Node;
+    act(() => {
+      result.current.persistGraph(graphWith1Node);
+    });
+    vi.advanceTimersByTime(500);
+    unmount();
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith(
+        '[workspace] unmount flush 保存失败:',
+        expect.any(Error),
+      );
+    });
+    warn.mockRestore();
+  });
 });

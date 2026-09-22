@@ -57,16 +57,14 @@ export function useWorkflowPersistence({
     (next: WorkflowGraph) => {
       if (!projectId) return;
       if (thumbTimerRef.current) clearTimeout(thumbTimerRef.current);
-      thumbTimerRef.current = setTimeout(() => {
-        thumbTimerRef.current = null;
-        const dataUrl = renderThumbnailToDataUrl(next);
-        if (!dataUrl) return;
-        if (dataUrl === lastThumbRef.current) return;
-        lastThumbRef.current = dataUrl;
-        void saveProjectThumbnail(projectId, dataUrl).catch((e) => {
-          console.warn('[workspace] 保存缩略图失败:', e);
-        });
-      }, THUMB_DEBOUNCE_MS);
+      thumbTimerRef.current = setTimeout(
+        runThumbnailSave,
+        THUMB_DEBOUNCE_MS,
+        projectId,
+        next,
+        lastThumbRef,
+        thumbTimerRef,
+      );
     },
     [projectId],
   );
@@ -79,15 +77,14 @@ export function useWorkflowPersistence({
       if (serialized === lastSavedRef.current) return; // 无变化
 
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(() => {
-        saveTimerRef.current = null;
-        const latest = serializeGraph(graphRef.current);
-        if (latest === lastSavedRef.current) return;
-        lastSavedRef.current = latest;
-        void saveProjectGraph(projectId, latest).catch((e) => {
-          console.warn('[workspace] 保存图失败:', e);
-        });
-      }, SAVE_DEBOUNCE_MS);
+      saveTimerRef.current = setTimeout(
+        runGraphSave,
+        SAVE_DEBOUNCE_MS,
+        projectId,
+        graphRef,
+        lastSavedRef,
+        saveTimerRef,
+      );
 
       scheduleThumbnail(next);
     },
@@ -100,15 +97,7 @@ export function useWorkflowPersistence({
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
-        if (projectId) {
-          const latest = serializeGraph(graphRef.current);
-          if (latest !== lastSavedRef.current) {
-            lastSavedRef.current = latest;
-            void saveProjectGraph(projectId, latest).catch((e) => {
-              console.warn('[workspace] unmount flush 保存失败:', e);
-            });
-          }
-        }
+        flushOnUnmount(projectId, graphRef, lastSavedRef);
       }
       if (thumbTimerRef.current) {
         clearTimeout(thumbTimerRef.current);
@@ -118,4 +107,60 @@ export function useWorkflowPersistence({
   }, [projectId, graphRef]);
 
   return { persistGraph, markSaved, scheduleThumbnail };
+}
+
+/**
+ * 顶层 named callback：被 setTimeout 调用。
+ * 提取到模块顶层以便 v8 provider 跟踪 FNDA（内联闭包不被跟踪）。
+ */
+function runGraphSave(
+  projectId: string,
+  graphRef: MutableRefObject<WorkflowGraph>,
+  lastSavedRef: MutableRefObject<string>,
+  saveTimerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>,
+): void {
+  saveTimerRef.current = null;
+  const latest = serializeGraph(graphRef.current);
+  if (latest === lastSavedRef.current) return;
+  lastSavedRef.current = latest;
+  void saveProjectGraph(projectId, latest).catch((e) => {
+    console.warn('[workspace] 保存图失败:', e);
+  });
+}
+
+/**
+ * 顶层 named callback：被 setTimeout 调用。
+ * 提取到模块顶层以便 v8 provider 跟踪 FNDA。
+ */
+function runThumbnailSave(
+  projectId: string,
+  next: WorkflowGraph,
+  lastThumbRef: MutableRefObject<string | null>,
+  thumbTimerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>,
+): void {
+  thumbTimerRef.current = null;
+  const dataUrl = renderThumbnailToDataUrl(next);
+  if (!dataUrl) return;
+  if (dataUrl === lastThumbRef.current) return;
+  lastThumbRef.current = dataUrl;
+  void saveProjectThumbnail(projectId, dataUrl).catch((e) => {
+    console.warn('[workspace] 保存缩略图失败:', e);
+  });
+}
+
+/**
+ * 顶层 named callback：unmount 时同步 flush。
+ */
+function flushOnUnmount(
+  projectId: string | undefined,
+  graphRef: MutableRefObject<WorkflowGraph>,
+  lastSavedRef: MutableRefObject<string>,
+): void {
+  if (!projectId) return;
+  const latest = serializeGraph(graphRef.current);
+  if (latest === lastSavedRef.current) return;
+  lastSavedRef.current = latest;
+  void saveProjectGraph(projectId, latest).catch((e) => {
+    console.warn('[workspace] unmount flush 保存失败:', e);
+  });
 }
