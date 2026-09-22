@@ -248,6 +248,39 @@ describe('useMapSyncBack', () => {
     // （第一次可能在 useEffect deps 变化时）
   });
 
+  it('多节点场景：只更新目标节点，其他节点保留原状', () => {
+    // 这是 `n.id === nodeId ? ... : n` 的 false 分支覆盖
+    const { graphRef, getUpdatedNode } = setup({
+      nodes: ['m1', 'm2', 'm3'],
+      locationState: {
+        fromMap: true,
+        nodeId: 'm2',
+        layers: [{ geojson: {} }],
+      },
+    });
+
+    const m1 = getUpdatedNode('m1');
+    const m2 = getUpdatedNode('m2');
+    const m3 = getUpdatedNode('m3');
+    expect(m1).toBeDefined(); // 保留
+    expect(m2?.params.layers).toEqual([{ geojson: {} }]); // 被更新
+    expect(m3).toBeDefined(); // 保留
+    expect(graphRef.current.nodes).toHaveLength(3);
+  });
+
+  it('project + loading=false + pending=null → useEffect 跳过', () => {
+    // 这是 `if (!pending) return;` 的 false 分支覆盖
+    const { updateGraph, navigate } = setup({
+      nodes: ['m1'],
+      project: { id: 'p1' },
+      loading: false,
+      locationState: null, // 没有 fromMap 状态
+    });
+
+    expect(updateGraph).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('应用后保留其他节点 params', () => {
     // 手动构造 graphRef，包含带预设 params 的节点
     const node = makeNode('m1');

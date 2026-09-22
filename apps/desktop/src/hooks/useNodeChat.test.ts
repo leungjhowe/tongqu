@@ -456,5 +456,158 @@ describe('useNodeChat', () => {
       expect(msgs[1]?.content).toBe('AI 回复失败：网络错误');
       expect(result.current.pendingNodeIds.has('n1')).toBe(false);
     });
+
+    it('LLM 抛非 Error 抛错（如字符串）→ fallback“未知错误”', async () => {
+      // 覆盖 `err instanceof Error ? err.message : '未知错误'` 的 false 分支
+      const node = makeNode({ id: 'n1' });
+      const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn();
+      vi.mocked(llm.complete).mockRejectedValueOnce('string error');
+
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('n1', 'q');
+      });
+
+      const msgs = result.current.nodeMessages.get('n1') ?? [];
+      expect(msgs[1]?.content).toBe('AI 回复失败：未知错误');
+    });
+  });
+
+  describe('边界分支', () => {
+    it('图片节点 + 空 prompt → 使用默认 prompt “生成一张图片”', async () => {
+      // 覆盖 `prompt || '生成一张图片'` 的 false 分支
+      const node = makeNode({ id: 'img1', type: 'image', params: {} });
+      const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn();
+      vi.mocked(llm.generateImage).mockResolvedValue({
+        imageDataUrl: 'data:image/png;base64,XYZ',
+        imageUrl: null,
+      });
+
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('img1', '   '); // 全空格 → trim 后为空
+      });
+
+      const args = vi.mocked(llm.generateImage).mock.calls[0]?.[0];
+      expect(args?.prompt).toBe('生成一张图片');
+    });
+
+    it('上游 prompt 为空 → system prompt 不插入上游段', async () => {
+      // 覆盖 `upstreamPrompt ? '\n${upstreamPrompt}' : ''` 的 false 分支
+      vi.mocked(contextToPrompt).mockReturnValueOnce('');
+      const node = makeNode({ id: 'n1', type: 'text', title: '测试', params: {} });
+      const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn();
+      vi.mocked(llm.complete).mockResolvedValue({ content: '回复' });
+
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('n1', 'hi');
+      });
+
+      const args = vi.mocked(llm.complete).mock.calls[0]?.[0];
+      // system prompt 不应包含“上游”
+      expect(args?.messages[0]?.content).not.toContain('上游');
+    });
+
+    it('重复 sendChat 到同一节点 → 消息数组追加', async () => {
+      // 覆盖 `next.get(nodeId) ?? []` 的 false 分支（第一次 get undefined）
+      const node = makeNode({ id: 'n1', type: 'text' });
+      const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn();
+      vi.mocked(llm.complete).mockResolvedValue({ content: '回复' });
+
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('n1', 'q1');
+      });
+      await act(async () => {
+        await result.current.sendChat('n1', 'q2');
+      });
+
+      const msgs = result.current.nodeMessages.get('n1') ?? [];
+      // 2 个 user + 2 个 ai = 4 条
+      expect(msgs).toHaveLength(4);
+      expect(msgs[0]?.role).toBe('user');
+      expect(msgs[1]?.role).toBe('ai');
+      expect(msgs[2]?.role).toBe('user');
+      expect(msgs[3]?.role).toBe('ai');
+    });
+
+    it('文本节点 + generateImage 返回 null → params.content 而非 src', async () => {
+      // 覆盖 ternary `isImageNode && generatedImageDataUrl ? ... : ...` 的 false 分支
+      // （文本节点本不应走 generateImage 路径，这里验证 else 分支返回 content-only）
+      const node = makeNode({ id: 'n1', type: 'text', params: { content: 'old' } });
+      const graphRef = {
+        current: makeGraph([node]),
+      } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn((updater) => {
+        if (typeof updater === 'function') {
+          graphRef.current = updater(graphRef.current);
+        }
+      });
+      vi.mocked(llm.complete).mockResolvedValue({ content: 'new content' });
+
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('n1', 'q');
+      });
+
+      const updated = graphRef.current.nodes[0];
+      expect(updated?.params.content).toBe('new content');
+      // 文本节点 → params 不应有 src
+      expect(updated?.params.src).toBeUndefined();
+    });
+
+    it('nodeId 不在 graph 中 → system prompt fallback 使用 nodeId/未知', async () => {
+      // 覆盖 `node?.title ?? nodeId` 和 `node?.type ?? '未知'` 的 false 分支
+      const node = makeNode({ id: 'n1', type: 'text' });
+      const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn();
+      vi.mocked(llm.complete).mockResolvedValue({ content: 'ok' });
+
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        // 发送到 graph 中不存在的 nodeId
+        await result.current.sendChat('ghost-node', 'q');
+      });
+
+      const args = vi.mocked(llm.complete).mock.calls[0]?.[0];
+      // node undefined → title 走 fallback 到 'ghost-node', type 走 '未知'
+      expect(args?.messages[0]?.content).toContain('ghost-node');
+      expect(args?.messages[0]?.content).toContain('未知');
+    });
+
+    it('多节点 + sendChat 一个节点 → 其他节点保留', async () => {
+      // 覆盖 updateGraph 内 `n.id === nodeId ? ... : n` 的 false 分支
+      const n1 = makeNode({ id: 'n1', type: 'text', params: { content: 'n1 content' } });
+      const n2 = makeNode({ id: 'n2', type: 'text', params: { content: 'n2 content' } });
+      const graphRef = { current: makeGraph([n1, n2]) } as MutableRefObject<WorkflowGraph>;
+      const updateGraph = vi.fn((updater) => {
+        if (typeof updater === 'function') {
+          graphRef.current = updater(graphRef.current);
+        }
+      });
+      vi.mocked(llm.complete).mockResolvedValue({ content: 'reply' });
+
+      const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
+
+      await act(async () => {
+        await result.current.sendChat('n1', 'q');
+      });
+
+      // n2 应保留原状
+      expect(graphRef.current.nodes[1]?.params.content).toBe('n2 content');
+      // n1 应被更新
+      expect(graphRef.current.nodes[0]?.params.content).toBe('reply');
+    });
   });
 });
