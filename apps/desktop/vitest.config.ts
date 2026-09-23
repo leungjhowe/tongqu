@@ -15,6 +15,17 @@ export default defineConfig({
     fileParallelism: false,
     // hooks 内部用 console.warn — 静默避免测试输出污染
     onConsoleLog: () => false,
+    // 把跨包动态 import 的模块纳入 vite 处理 — 允许 vi.mock 拦截
+    // (export-core 内部 await import('@tauri-apps/plugin-fs') 走 pnpm 真实路径，
+    // 不 inline 就绕过 vi.mock)
+    server: {
+      deps: {
+        inline: [
+          /^@tauri-apps\//,
+          /^@tongqu\//,
+        ],
+      },
+    },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'json-summary', 'lcov'],
