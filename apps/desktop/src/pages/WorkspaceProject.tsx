@@ -38,6 +38,7 @@ import { useExport } from "@/hooks/useExport";
 import { useCompiledGraph } from "@/hooks/useCompiledGraph";
 import { useCanvasDrop } from "@/hooks/useCanvasDrop";
 import { useMapSyncBack } from "@/hooks/useMapSyncBack";
+import { useWorkspaceTabsStore } from "@/stores/workspaceTabsStore";
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
@@ -214,8 +215,14 @@ function WorkspaceCanvas(props: {
 /* ------------------------------------------------------------------ */
 /*  外层页面组件                                                      */
 /* ------------------------------------------------------------------ */
-export default function WorkspaceProject() {
-  const { id } = useParams<{ id: string }>();
+export default function WorkspaceProject({ projectId }: { projectId?: string } = {}) {
+  const params = useParams<{ id: string }>();
+  /**
+   * projectId 优先取 prop —— 标签栏 keep-alive 时实例由 WorkspaceHost 渲染，
+   * 不再挂在 `/app/workspace/:id` 路由下，`useParams` 拿到的是别人的 id。
+   * 缺省回退到 useParams，保持直接走路由时（单标签）行为不变。
+   */
+  const id = projectId ?? params.id;
   const location = useLocation();
   const navigate = useNavigate();
   // 从模板创建时，路由 state 携带初始图（优先级高于持久化 graph_data）
@@ -247,10 +254,16 @@ export default function WorkspaceProject() {
   const viewportCenterRef = useRef<(() => { x: number; y: number }) | null>(null);
 
   /** 工作流持久化（hook — graph_data + 缩略图防抖写入 + 卸载 flush） */
-  const { persistGraph, markSaved } = useWorkflowPersistence({
+  const { persistGraph, markSaved, isDirty } = useWorkflowPersistence({
     projectId: id,
     graphRef,
   });
+
+  /** 把「有未落库改动」上报给标签栏，让标签显示圆点。 */
+  const setTabDirty = useWorkspaceTabsStore((s) => s.setDirty);
+  useEffect(() => {
+    if (id) setTabDirty(id, isDirty);
+  }, [id, isDirty, setTabDirty]);
 
   /**
    * mutation 入口：更新 state 并触发防抖持久化。
@@ -391,6 +404,7 @@ export default function WorkspaceProject() {
     graphRef,
     updateGraph: updateGraph as never,
     pushHistory,
+    instanceProjectId: id,
   });
 
   /** 单击节点：选中（同时激活编辑器） */
@@ -448,12 +462,18 @@ export default function WorkspaceProject() {
   }, [activeNodeId, handleDeleteNode]);
 
   // 暴露 handleAddNode 到 window（dev/E2E 用，避开 hover flyout 的脆弱性）
+  //
+  // ⚠️ keep-alive 下多个实例同时在 DOM 里，每个实例都会跑这个 effect ——
+  // 后挂载的会覆盖先挂载的，结果钩子指向了**隐藏的那个实例**，
+  // 加的节点跑到后台标签去了。必须只让前台实例注册。
+  const isActiveTab = useWorkspaceTabsStore((s) => s.activeId === id);
   useEffect(() => {
+    if (!isActiveTab) return;
     (window as any).__workspaceAddNode = handleAddNode;
     return () => {
       delete (window as any).__workspaceAddNode;
     };
-  }, [handleAddNode]);
+  }, [handleAddNode, isActiveTab]);
 
   /** 节点草稿 / 发送 / 中止 — 由 useNodeChat() hook 提供 */
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { WorkflowGraph } from '@tongqu/workflow-core';
 import { saveProjectGraph, saveProjectThumbnail } from '@tongqu/data-core';
@@ -24,6 +24,13 @@ interface UseWorkflowPersistenceReturn {
   markSaved: (graph: WorkflowGraph) => void;
   /** 主动调度一次缩略图生成。 */
   scheduleThumbnail: (next: WorkflowGraph) => void;
+  /**
+   * 是否有未落库的改动 —— 标签栏据此显示圆点。
+   *
+   * 「脏」= graph 当前序列化结果与最近一次落库的内容不同。
+   * 防抖窗口内的改动也算脏（此时还没写进数据库）。
+   */
+  isDirty: boolean;
 }
 
 /**
@@ -46,10 +53,12 @@ export function useWorkflowPersistence({
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const thumbTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastThumbRef = useRef<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
 
   /** 标记 graph 已被持久化（用于初始化 / 模板注入）。 */
   const markSaved = useCallback((graph: WorkflowGraph) => {
     lastSavedRef.current = serializeGraph(graph);
+    setIsDirty(false);
   }, []);
 
   /** 防抖生成并保存缩略图。 */
@@ -76,6 +85,9 @@ export function useWorkflowPersistence({
       const serialized = serializeGraph(next);
       if (serialized === lastSavedRef.current) return; // 无变化
 
+      // 有改动 → 立刻置脏（不等防抖落地），标签栏圆点即时反馈
+      setIsDirty(true);
+
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(
         runGraphSave,
@@ -84,6 +96,7 @@ export function useWorkflowPersistence({
         graphRef,
         lastSavedRef,
         saveTimerRef,
+        setIsDirty,
       );
 
       scheduleThumbnail(next);
@@ -106,7 +119,7 @@ export function useWorkflowPersistence({
     };
   }, [projectId, graphRef]);
 
-  return { persistGraph, markSaved, scheduleThumbnail };
+  return { persistGraph, markSaved, scheduleThumbnail, isDirty };
 }
 
 /**
@@ -118,14 +131,18 @@ function runGraphSave(
   graphRef: MutableRefObject<WorkflowGraph>,
   lastSavedRef: MutableRefObject<string>,
   saveTimerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>,
+  setIsDirty: (dirty: boolean) => void,
 ): void {
   saveTimerRef.current = null;
   const latest = serializeGraph(graphRef.current);
   if (latest === lastSavedRef.current) return;
   lastSavedRef.current = latest;
-  void saveProjectGraph(projectId, latest).catch((e) => {
-    console.warn('[workspace] 保存图失败:', e);
-  });
+  // 落库成功后清脏 —— 失败时保持脏，用户还能看到圆点提示
+  void saveProjectGraph(projectId, latest)
+    .then(() => setIsDirty(false))
+    .catch((e) => {
+      console.warn('[workspace] 保存图失败:', e);
+    });
 }
 
 /**

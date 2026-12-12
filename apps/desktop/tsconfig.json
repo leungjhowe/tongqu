@@ -4,7 +4,11 @@
     "baseUrl": "../..",
     "paths": {
       "@/*": ["./apps/desktop/src/*"],
-      "@tongqu/shared/types": ["./packages/shared/src/types/index.ts"]
+      "@tongqu/shared": ["./packages/shared/src/index.ts"],
+      "@tongqu/shared/types": ["./packages/shared/src/types/index.ts"],
+      "@tongqu/shared/*": ["./packages/shared/src/*"],
+      "@tongqu/gis-core": ["./packages/gis-core/src/index.ts"],
+      "@tongqu/gis-core/*": ["./packages/gis-core/src/*"]
     },
     "noEmit": true,
     "allowImportingTsExtensions": true,

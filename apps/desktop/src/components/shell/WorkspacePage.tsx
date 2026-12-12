@@ -7,6 +7,7 @@ import {
   type Project,
 } from "@tongqu/data-core";
 import { useAuthStore } from "@/stores/authStore";
+import { useWorkspaceTabsStore } from "@/stores/workspaceTabsStore";
 import { Archive, Pencil, FolderOpen } from "lucide-react";
 import NewProjectModal from "./NewProjectModal";
 
@@ -26,6 +27,9 @@ function relativeTime(iso: Date | number | string | null): string {
 export default function WorkspacePage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
+  const openTab = useWorkspaceTabsStore((s) => s.openTab);
+  const renameTab = useWorkspaceTabsStore((s) => s.renameTab);
+  const closeTab = useWorkspaceTabsStore((s) => s.closeTab);
   const [projects, setProjects] = useState<Project[]>([]);
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -51,6 +55,8 @@ export default function WorkspacePage() {
   const handleArchive = async (id: string) => {
     if (!confirm("归档该项目？")) return;
     await archiveProject(id);
+    // 归档后该项目不应再留在标签栏
+    closeTab(id);
     await reload();
   };
 
@@ -58,6 +64,8 @@ export default function WorkspacePage() {
     const trimmed = name.trim();
     if (!trimmed) return;
     await renameProject(id, trimmed);
+    // 标签栏已打开该项目时同步名字
+    renameTab(id, trimmed);
     setEditingId(null);
     setEditingName("");
     await reload();
@@ -66,6 +74,7 @@ export default function WorkspacePage() {
   const handleCreated = async (project: Project) => {
     setModalOpen(false);
     await reload();
+    openTab(project.id, project.name);
     navigate(`/app/workspace/${project.id}`, { replace: true });
   };
 
@@ -137,14 +146,13 @@ export default function WorkspacePage() {
                     animationDelay: `${i * 45}ms`,
                   }}
                 >
-                  {/* 顶部色块 / 缩略图 */}
+                  {/* 顶部色块 / 缩略图 —— 点击打开工作流（进标签栏） */}
                   <button
                     type="button"
                     onClick={() => {
-                      if (!isEditing) {
-                        setEditingId(p.id);
-                        setEditingName(p.name);
-                      }
+                      if (isEditing) return;
+                      openTab(p.id, p.name);
+                      navigate(`/app/workspace/${p.id}`);
                     }}
                     className="relative flex-1 flex items-center justify-center group-hover:brightness-110 transition-[filter] duration-slow overflow-hidden"
                     style={hasThumb ? undefined : { background: bg }}
@@ -216,10 +224,10 @@ export default function WorkspacePage() {
                         <span
                           className="text-body font-medium text-foreground truncate cursor-pointer hover:text-primary transition-colors"
                           onClick={() => {
-                            setEditingId(p.id);
-                            setEditingName(p.name);
+                            openTab(p.id, p.name);
+                            navigate(`/app/workspace/${p.id}`);
                           }}
-                          title="点击重命名"
+                          title="点击打开"
                         >
                           {p.name}
                         </span>

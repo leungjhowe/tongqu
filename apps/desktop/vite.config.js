@@ -35,6 +35,9 @@ export default defineConfig({
             // exact-match entries (no wildcard) since the apps only import
             // the package root, not arbitrary subpaths.
             { find: "@", replacement: path.resolve(__dirname, "./src") },
+            // shared 的子路径导入（如 @tongqu/shared/utils）——
+            // 必须排在 "@tongqu/shared" 之前，让更具体的路径先匹配。
+            { find: /^@tongqu\/shared\/(.*)$/, replacement: pkgRoot("shared") + "/$1" },
             { find: "@tongqu/shared", replacement: pkgRoot("shared") },
             { find: "@tongqu/ui", replacement: pkgRoot("ui") },
             { find: "@tongqu/workflow-core", replacement: pkgRoot("workflow-core") },

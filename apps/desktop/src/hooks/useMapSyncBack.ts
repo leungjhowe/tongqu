@@ -6,6 +6,8 @@ import type { WorkflowGraph } from '@tongqu/workflow-core';
 /** MapPage 回流数据 — navigate state.fromMap 携带 */
 interface MapBackflow {
   fromMap?: boolean;
+  /** 回流目标项目 id —— keep-alive 下靠它把回流派给正确的实例 */
+  projectId?: string;
   nodeId?: string;
   layers?: unknown[];
 }
@@ -25,6 +27,14 @@ interface UseMapSyncBackOptions {
   updateGraph: (updater: (g: WorkflowGraph) => WorkflowGraph) => void;
   /** history 写入回调 */
   pushHistory: (type: 'other', description: string) => void;
+  /**
+   * 本实例的项目 id（keep-alive 必需）。
+   *
+   * 标签栏下多个 WorkspaceProject 实例同时在 DOM 里，`location` 是全局的，
+   * 每个实例都会收到同一份回流 state。不传 id 做过滤的话，后台实例
+   * 会抢先把图层写进自己的 graph。缺省不过滤（单实例行为不变）。
+   */
+  instanceProjectId?: string;
 }
 
 /**
@@ -46,6 +56,7 @@ export function useMapSyncBack({
   graphRef,
   updateGraph,
   pushHistory,
+  instanceProjectId,
 }: UseMapSyncBackOptions): void {
   const handleMapLayersChange = useCallback(
     (nodeId: string, layers: unknown[]) => {
@@ -70,6 +81,12 @@ export function useMapSyncBack({
     const state = location.state as MapBackflow | null;
     if (!state?.fromMap || !state.nodeId || !Array.isArray(state.layers)) return;
 
+    // keep-alive 过滤：这份回流不是给本实例的 → 直接忽略，且**不能**清 state
+    //（清 state 是全局副作用，会把数据从真正的目标实例手里抢走）
+    if (instanceProjectId && state.projectId && state.projectId !== instanceProjectId) {
+      return;
+    }
+
     const targetExists = graphRef.current.nodes.some((n) => n.id === state.nodeId);
     if (targetExists) {
       handleMapLayersChange(state.nodeId, state.layers);
@@ -77,7 +94,14 @@ export function useMapSyncBack({
     } else {
       pendingMapSyncRef.current = { nodeId: state.nodeId, layers: state.layers };
     }
-  }, [location.state, location.pathname, navigate, handleMapLayersChange, graphRef]);
+  }, [
+    location.state,
+    location.pathname,
+    navigate,
+    handleMapLayersChange,
+    graphRef,
+    instanceProjectId,
+  ]);
 
   // project loading 完成后，检查暂存的回流
   useEffect(() => {

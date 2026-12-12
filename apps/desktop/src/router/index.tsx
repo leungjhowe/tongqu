@@ -2,11 +2,10 @@ import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuthStore } from "@/stores/authStore";
 import Login from "@/pages/Login";
 import AppShell from "@/pages/AppShell";
-import WorkspaceProject from "@/pages/WorkspaceProject";
 import AssetsPage from "@/pages/AssetsPage";
 import TemplatesPage from "@/pages/TemplatesPage";
 import MapPage from "@/pages/MapPage";
-import { DashboardHome, WorkspacePage } from "@/components/shell";
+import { DashboardHome, WorkspacePage, WorkspaceHost } from "@/components/shell";
 
 /** 路由守卫：未登录跳 /login */
 export function ProtectedRoute({ children }: { children?: React.ReactNode }) {
@@ -30,7 +29,7 @@ export function AppRouter() {
           <Route index element={<Navigate to="home" replace />} />
           <Route path="home" element={<DashboardHome />} />
           <Route path="workspace" element={<WorkspacePage />} />
-          <Route path="workspace/:id" element={<WorkspaceProject />} />
+          <Route path="workspace/:id" element={<WorkspaceHost />} />
           <Route path="map" element={<MapPage />} />
           <Route path="assets" element={<AssetsPage />} />
           <Route path="templates" element={<TemplatesPage />} />

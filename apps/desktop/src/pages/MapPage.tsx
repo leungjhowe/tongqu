@@ -217,6 +217,10 @@ export default function MapPage() {
     navigate(`/app/workspace/${ctx.projectId}`, {
       state: {
         fromMap: true,
+        // 回流必须带 projectId —— 标签栏 keep-alive 后多个 WorkspaceProject
+        // 实例同时挂在 DOM 上，不带 id 的话所有实例都会看到这份 state，
+        // 后台实例会抢先把图层写进自己的 graph。
+        projectId: ctx.projectId,
         nodeId: ctx.nodeId,
         layers: layers.map((l) => ({ ...l })),
       },
