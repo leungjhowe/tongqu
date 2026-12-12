@@ -24,11 +24,11 @@ gsap.registerPlugin(useGSAP);
 /* (not just at mount), so the field never repeats.                    */
 /* ------------------------------------------------------------------ */
 const FLOW_COLORS = [
-  "hsl(217 91% 60%)",   // primary blue
-  "hsl(217 95% 72%)",   // lighter blue
-  "hsl(217 91% 48%)",   // darker blue
-  "hsl(195 88% 62%)",   // cyan-blue
-  "hsl(235 80% 70%)",   // soft indigo
+  "hsl(var(--primary))",        // 交通青
+  "hsl(var(--primary-hover))",  // 亮青
+  "hsl(var(--primary-press))",  // 深青
+  "hsl(192 88% 62%)",           // 青蓝
+  "hsl(215 85% 68%)",           // 工程蓝（保留一点蓝调做层次）
 ];
 
 const FLOW_DIRS = [
@@ -1203,18 +1203,19 @@ export default function Login() {
                 aria-hidden
               >
                 <defs>
+                  {/* SVG stopColor 走字面量 —— 交通青色系（主色 192 88% 56%） */}
                   <linearGradient id="net-stroke" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="hsl(217 91% 60% / 0.85)" />
-                    <stop offset="100%" stopColor="hsl(217 91% 60% / 0.35)" />
+                    <stop offset="0%" stopColor="hsl(192 88% 56% / 0.85)" />
+                    <stop offset="100%" stopColor="hsl(192 88% 56% / 0.35)" />
                   </linearGradient>
                   <radialGradient id="node-glow" cx="0.5" cy="0.5" r="0.5">
-                    <stop offset="0%" stopColor="hsl(217 91% 70%)" />
-                    <stop offset="100%" stopColor="hsl(217 91% 60% / 0)" />
+                    <stop offset="0%" stopColor="hsl(192 88% 66%)" />
+                    <stop offset="100%" stopColor="hsl(192 88% 56% / 0)" />
                   </radialGradient>
                   <linearGradient id="beam-grad" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stopColor="hsl(217 95% 70% / 0)" />
-                    <stop offset="50%" stopColor="hsl(217 95% 80% / 0.8)" />
-                    <stop offset="100%" stopColor="hsl(217 95% 70% / 0)" />
+                    <stop offset="0%" stopColor="hsl(192 88% 66% / 0)" />
+                    <stop offset="50%" stopColor="hsl(192 88% 76% / 0.8)" />
+                    <stop offset="100%" stopColor="hsl(192 88% 66% / 0)" />
                   </linearGradient>
                 </defs>
 
@@ -1315,7 +1316,7 @@ export default function Login() {
                       cx="0"
                       cy="0"
                       r="3"
-                      fill="hsl(217 95% 80%)"
+                      fill="hsl(192 88% 76%)"
                       style={{ filter: "blur(0.6px)" }}
                       opacity="0"
                     />
@@ -1370,7 +1371,7 @@ export default function Login() {
               className="pointer-events-none absolute -inset-px rounded-xl opacity-0 group-hover/form:opacity-100 transition-opacity duration-slower"
               style={{
                 background:
-                  "linear-gradient(135deg, hsl(217 91% 60% / 0.3), transparent 40%, hsl(195 88% 62% / 0.2))",
+                  "linear-gradient(135deg, hsl(192 88% 56% / 0.3), transparent 40%, hsl(215 85% 68% / 0.2))",
                 mask: "linear-gradient(#000, #000) content-box, linear-gradient(#000, #000)",
                 WebkitMask:
                   "linear-gradient(#000, #000) content-box, linear-gradient(#000, #000)",
@@ -1471,7 +1472,7 @@ export default function Login() {
                 className="pointer-events-none absolute inset-px rounded-[5px]"
                 style={{
                   background:
-                    "linear-gradient(to bottom, hsl(217 91% 75% / 0.14), transparent 60%)",
+                    "linear-gradient(to bottom, hsl(192 88% 72% / 0.14), transparent 60%)",
                 }}
               />
               {/* Scanning beam during the loading state.  The mask keeps */}
@@ -1485,7 +1486,7 @@ export default function Login() {
                     className="absolute top-0 bottom-0 w-1/3 animate-[flow-scan_1.1s_linear_infinite]"
                     style={{
                       background:
-                        "linear-gradient(to right, transparent, hsl(217 95% 80% / 0.55), transparent)",
+                        "linear-gradient(to right, transparent, hsl(192 88% 76% / 0.55), transparent)",
                     }}
                   />
                 </span>

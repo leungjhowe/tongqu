@@ -8,10 +8,10 @@ import { useUIStore, type BackdropVariant } from "@/stores/uiStore";
 
 const FLOW_COLORS = [
   "hsl(var(--primary))",
-  "hsl(217 95% 72%)",
-  "hsl(217 91% 48%)",
-  "hsl(195 88% 62%)",
-  "hsl(235 80% 70%)",
+  "hsl(var(--primary-hover))",
+  "hsl(var(--primary-press))",
+  "hsl(192 88% 62%)",
+  "hsl(215 85% 68%)",
 ] as const;
 
 const FLOW_DIRS: ReadonlyArray<readonly [number, number]> = [

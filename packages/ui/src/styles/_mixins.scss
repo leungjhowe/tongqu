@@ -9,7 +9,6 @@
 @mixin flex-between {
   display: flex;
   align-items: center;
-  justify-content: justify-between;
   justify-content: space-between;
 }
 

@@ -48,7 +48,12 @@ export default defineConfig({
       // Spec v1 additions — surface tiers, semantic colors, primary states.
       canvas: 'hsl(var(--background) / <alpha-value>)',
       'surface-overlay': 'hsl(var(--surface-overlay) / <alpha-value>)',
+      'surface-float': 'hsl(var(--surface-float) / <alpha-value>)',
       'ink-disabled': 'hsl(var(--ink-disabled) / <alpha-value>)',
+      // 数据涨跌色 —— 与系统状态色双轨隔离，仅用于图表/数值（涨红跌绿）。
+      'chart-up': 'hsl(var(--chart-up) / <alpha-value>)',
+      'chart-down': 'hsl(var(--chart-down) / <alpha-value>)',
+      'chart-neutral': 'hsl(var(--chart-neutral) / <alpha-value>)',
       success: {
         DEFAULT: 'hsl(var(--success) / <alpha-value>)',
         fg: 'hsl(var(--success-fg) / <alpha-value>)',
@@ -93,7 +98,9 @@ export default defineConfig({
       base: 'var(--z-base)',
       canvas: 'var(--z-canvas)',
       sticky: 'var(--z-sticky)',
+      sidebar: 'var(--z-sidebar)',
       floating: 'var(--z-floating)',
+      chat: 'var(--z-chat)',
       overlay: 'var(--z-overlay)',
       modal: 'var(--z-modal)',
       toast: 'var(--z-toast)',
@@ -112,8 +119,17 @@ export default defineConfig({
       full: '9999px',
     },
     fontFamily: {
-      sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'system-ui', 'sans-serif'],
-      mono: ['"JetBrains Mono"', '"Fira Code"', 'Menlo', 'Consolas', 'monospace'],
+      // Geist 本地自托管（_fonts.scss），中文走系统字体回退 —— 与 _variables.scss $font-sans 对齐。
+      sans: [
+        'Geist', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"',
+        '"PingFang SC"', '"HarmonyOS Sans SC"', '"Microsoft YaHei UI"',
+        '"Noto Sans SC"', '"Source Han Sans SC"', 'system-ui', 'sans-serif',
+      ],
+      mono: [
+        '"Geist Mono"', '"JetBrains Mono"', '"Fira Code"',
+        'ui-monospace', '"SFMono-Regular"', 'Menlo', 'Consolas',
+        '"PingFang SC"', '"Microsoft YaHei UI"', '"Noto Sans SC"', 'monospace',
+      ],
     },
     // Spec v1 — type scale (size / lineHeight / fontWeight / letterSpacing).
     // NOTE: keys MUST be kebab-case CSS properties; UnoCSS does NOT auto-convert
@@ -123,12 +139,12 @@ export default defineConfig({
       'display-md': ['32px', { 'line-height': '1.15', 'font-weight': '600', 'letter-spacing': '-0.02em' }],
       'h1': ['24px', { 'line-height': '1.25', 'font-weight': '600', 'letter-spacing': '-0.01em' }],
       'h2': ['20px', { 'line-height': '1.30', 'font-weight': '600', 'letter-spacing': '-0.01em' }],
-      'h3': ['16px', { 'line-height': '1.40', 'font-weight': '600', 'letter-spacing': '-0.005em' }],
+      'h3': ['17px', { 'line-height': '1.40', 'font-weight': '600', 'letter-spacing': '-0.005em' }],
       'body-lg': ['16px', { 'line-height': '1.55', 'font-weight': '400' }],
-      'body': ['15px', { 'line-height': '1.55', 'font-weight': '400' }],
+      'body': ['16px', { 'line-height': '1.55', 'font-weight': '400' }],
       'body-sm': ['14px', { 'line-height': '1.55', 'font-weight': '400' }],
       'caption': ['13px', { 'line-height': '1.40', 'font-weight': '500', 'letter-spacing': '0.005em' }],
-      'micro': ['12px', { 'line-height': '1.30', 'font-weight': '500', 'letter-spacing': '0.01em' }],
+      'micro': ['12px', { 'line-height': '1.40', 'font-weight': '500', 'letter-spacing': '0.01em' }],
       'button': ['14px', { 'line-height': '1.00', 'font-weight': '500' }],
       'link': ['14px', { 'line-height': '1.40', 'font-weight': '500' }],
     },
@@ -146,17 +162,22 @@ export default defineConfig({
       emphasized: 'cubic-bezier(0.3, 0, 0, 1)',
       decelerate: 'cubic-bezier(0, 0, 0, 1)',
       accelerate: 'cubic-bezier(0.3, 0, 1, 1)',
+      spring: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
     },
     // Spec v1 — elevation tiers and accent glows.
+    // 阴影色统一走 220 45% 2%（比旧 220 47% 2% 略亮，抵消新 surface 栈整体上移）；
+    // glow / focus 改引用 CSS 变量，主色换方向时无需再改这里。
     boxShadow: {
       'elevation-0': 'none',
-      'elevation-1': '0 1px 2px hsl(220 47% 2% / 0.4)',
-      'elevation-2': '0 1px 2px hsl(220 47% 2% / 0.4), 0 4px 12px hsl(220 47% 2% / 0.5)',
-      'elevation-3': '0 1px 2px hsl(220 47% 2% / 0.4), 0 8px 24px hsl(220 47% 2% / 0.6)',
-      'elevation-focus': '0 0 0 2px hsl(217 91% 60% / 0.6)',
-      'glow-primary': '0 0 12px hsl(217 91% 60% / 0.25)',
-      'glow-success': '0 0 12px hsl(142 71% 45% / 0.22)',
-      'glow-destructive': '0 0 12px hsl(0 84% 60% / 0.22)',
+      'elevation-1': '0 1px 2px hsl(220 45% 2% / 0.5)',
+      'elevation-2': '0 1px 2px hsl(220 45% 2% / 0.5), 0 4px 12px hsl(220 45% 2% / 0.6)',
+      'elevation-3': '0 1px 2px hsl(220 45% 2% / 0.5), 0 8px 24px hsl(220 45% 2% / 0.7)',
+      'elevation-4': '0 1px 2px hsl(220 45% 2% / 0.5), 0 16px 48px hsl(220 45% 2% / 0.75)',
+      'elevation-inset': 'inset 0 1px 0 hsl(220 30% 60% / 0.08), inset 0 -1px 0 hsl(220 45% 2% / 0.4)',
+      'elevation-focus': '0 0 0 2px hsl(var(--primary) / 0.6)',
+      'glow-primary': '0 0 12px hsl(var(--primary) / 0.25)',
+      'glow-success': '0 0 12px hsl(var(--success) / 0.22)',
+      'glow-destructive': '0 0 12px hsl(var(--destructive) / 0.22)',
     },
   },
   shortcuts: {
@@ -188,7 +209,12 @@ export default defineConfig({
     'ease-standard', 'ease-emphasized', 'ease-decelerate', 'ease-accelerate',
     'shadow-glow-primary', 'shadow-glow-success', 'shadow-glow-destructive',
     'shadow-elevation-0', 'shadow-elevation-1', 'shadow-elevation-2', 'shadow-elevation-3',
-    'shadow-elevation-focus',
+    'shadow-elevation-focus', 'shadow-elevation-4', 'shadow-elevation-inset',
+    'ease-spring',
+    // 数据涨跌色（双轨隔离，仅图表/数值使用）。
+    'text-chart-up', 'text-chart-down', 'text-chart-neutral',
+    'bg-chart-up', 'bg-chart-down',
+    'bg-surface-float',
     // Spec v2 — capsule token utilities (commit 1).
     'bg-capsule-bg', 'bg-capsule-bg/0.7', 'bg-capsule-bg/0.4',
     'hover:bg-capsule-bg-hover',
@@ -197,6 +223,6 @@ export default defineConfig({
     'fill-border', 'fill-primary', 'fill-background',
     'stroke-border', 'stroke-background',
     // Spec v2 — z-index utilities (commit 12, moved up so commit 10 can use).
-    'z-base', 'z-canvas', 'z-sticky', 'z-floating', 'z-overlay', 'z-modal', 'z-toast', 'z-tooltip',
+    'z-base', 'z-canvas', 'z-sticky', 'z-sidebar', 'z-floating', 'z-chat', 'z-overlay', 'z-modal', 'z-toast', 'z-tooltip',
   ],
 });

@@ -41,7 +41,7 @@ export default function TemplateCard({ template, onUse }: TemplateCardProps) {
           {template.tags.map((tag) => (
             <span
               key={tag}
-              className="text-[11px] text-muted-foreground px-1.5 py-0.5 rounded bg-secondary/60 border border-border/50"
+              className="text-[11px] text-muted-foreground px-1.5 py-0.5 rounded bg-secondary/60 border border-border-strong/60"
             >
               {tag}
             </span>

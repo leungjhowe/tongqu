@@ -1,0 +1,43 @@
+// ─────────────────────────────────────────────────────────────
+// Geist / Geist Mono — 本地自托管（latin 子集）
+//
+// 为什么自托管而不是 @fontsource：
+//   本仓 node_modules 是扁平真实目录（非 pnpm 符号链接），
+//   包管理器无法安全增删依赖。自托管 woff2 零依赖、离线可用、
+//   桌面端（墙内 / 无网）不会静默回退到 system-ui。
+//
+// 文件来源：@fontsource/geist-sans@5.3.1 / @fontsource/geist-mono@5.3.1
+//   取 latin 子集（每字重 1 个 woff2），而非 400.css（那会带上
+//   cyrillic / greek / vietnamese 等 30+ 个 woff2 ≈ 1.5MB）。
+// 许可证：SIL Open Font License 1.1（见 fonts/LICENSE-Geist.txt）
+//
+// 只打包拉丁子集 —— 中文字符走下方 $font-sans 里的系统字体回退
+//（PingFang SC / HarmonyOS Sans SC / Microsoft YaHei UI / Noto Sans SC），
+// 不引入中文字体文件（3~8MB 不可接受）。
+// ─────────────────────────────────────────────────────────────
+
+@each $weight in (400, 500, 600) {
+  @font-face {
+    font-family: 'Geist';
+    font-style: normal;
+    font-weight: $weight;
+    font-display: swap;
+    src: url('./fonts/geist-sans-latin-#{$weight}-normal.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+      U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+      U+2212, U+2215, U+FEFF, U+FFFD;
+  }
+}
+
+@each $weight in (400, 500, 600) {
+  @font-face {
+    font-family: 'Geist Mono';
+    font-style: normal;
+    font-weight: $weight;
+    font-display: swap;
+    src: url('./fonts/geist-mono-latin-#{$weight}-normal.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+      U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+      U+2212, U+2215, U+FEFF, U+FFFD;
+  }
+}
