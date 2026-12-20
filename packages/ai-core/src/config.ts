@@ -124,6 +124,18 @@ const DOUBAO_MODELS: ModelDefinition[] = [
   { id: 'doubao-vision-lite-32k', name: '豆包 Vision Lite 32K', capabilities: ['text', 'image'] },
 ];
 
+// ─── MiniMax（实测 2026-12-10 可用模型） ───
+//
+// 端点是 OpenAI 兼容的（/v1/chat/completions），可直接走 OpenAICompatibleProvider。
+// 注意：MiniMax-M2 / M2.1 / abab6.5s-chat 已下线（返 2069），不要加进来。
+// M3 / M2.5 是推理模型，会把思考过程以 <think>…</think> 内联进 content，
+// 由 text-gen 执行器的 stripThinkTags 剥离。
+const MINIMAX_MODELS: ModelDefinition[] = [
+  { id: 'MiniMax-M3', name: 'MiniMax M3', capabilities: ['text'] },
+  { id: 'MiniMax-M3.1-Flash', name: 'MiniMax M3.1 Flash', capabilities: ['text'] },
+  { id: 'MiniMax-M2.5', name: 'MiniMax M2.5', capabilities: ['text'] },
+];
+
 // ─── 内置供应商配置 ───
 
 export const BUILTIN_PROVIDER_CONFIGS: ProviderConfig[] = [
@@ -161,6 +173,13 @@ export const BUILTIN_PROVIDER_CONFIGS: ProviderConfig[] = [
     type: 'openai-compatible',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
     models: DOUBAO_MODELS,
+  },
+  {
+    id: 'minimax',
+    name: 'MiniMax',
+    type: 'openai-compatible',
+    baseUrl: 'https://api.minimax.cn/v1',
+    models: MINIMAX_MODELS,
   },
 ];
 

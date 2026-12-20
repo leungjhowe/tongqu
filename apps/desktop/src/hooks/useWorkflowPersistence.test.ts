@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { MutableRefObject } from 'react';
 import type { WorkflowGraph } from '@tongqu/workflow-core';
@@ -27,301 +27,343 @@ const graphWith1Node: WorkflowGraph = {
 };
 
 const PROJECT_ID = 'project-abc';
+const THUMB = 'data:image/png;base64,MOCK_THUMB';
 
 interface SetupOptions {
-  projectId?: string; // 传 undefined 或 不传 表示用 PROJECT_ID；传 null 表示 undefined
+  projectId?: string;
   initialGraph?: WorkflowGraph;
   /** true 时 projectId = undefined（用于测试 no-op 场景） */
   noProjectId?: boolean;
 }
 
 function setup(opts?: SetupOptions) {
-  // 没传或 projectId 未指定 → 用 PROJECT_ID
-  // 传 noProjectId=true → 用 undefined（测试 guard）
   const projectId = opts?.noProjectId ? undefined : (opts?.projectId ?? PROJECT_ID);
   const initialGraph = opts?.initialGraph ?? emptyGraph;
   const graphRef = { current: initialGraph } as MutableRefObject<WorkflowGraph>;
-  const { result } = renderHook(() =>
-    useWorkflowPersistence({ projectId, graphRef }),
-  );
+  const { result } = renderHook(() => useWorkflowPersistence({ projectId, graphRef }));
   return { graphRef, result };
 }
 
-describe('useWorkflowPersistence', () => {
+/**
+ * 统计「带 .nodes 的对象」被 JSON.stringify 的次数 —— 用来证明 markDirty
+ * 这条高频路径上**零全图序列化**（pan 卡顿的回归防线）。
+ */
+function countGraphStringify(): { count: number; restore: () => void } {
+  const original = JSON.stringify;
+  const probe = { count: 0 };
+  JSON.stringify = function (value: unknown, ...rest: unknown[]) {
+    if (value && typeof value === 'object' && 'nodes' in (value as object)) {
+      probe.count += 1;
+    }
+    return (original as (...a: unknown[]) => string)(value, ...rest);
+  } as typeof JSON.stringify;
+  return {
+    get count() {
+      return probe.count;
+    },
+    restore: () => {
+      JSON.stringify = original;
+    },
+  };
+}
+
+describe('useWorkflowPersistence（ComfyUI 式「未保存」模型）', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
     vi.mocked(saveProjectGraph).mockClear();
+    vi.mocked(saveProjectGraph).mockResolvedValue(undefined);
     vi.mocked(saveProjectThumbnail).mockClear();
+    vi.mocked(saveProjectThumbnail).mockResolvedValue(undefined);
     vi.mocked(renderThumbnailToDataUrl).mockClear();
+    vi.mocked(renderThumbnailToDataUrl).mockReturnValue(THUMB);
   });
+
   afterEach(() => {
-    // 确保跨 test 不残留挂起的 setTimeout
-    vi.runOnlyPendingTimers();
     vi.useRealTimers();
   });
 
-  it('projectId 为 undefined 时 persistGraph 是 no-op', async () => {
-    const { result } = setup({ noProjectId: true, initialGraph: graphWith1Node });
-    act(() => {
-      result.current.persistGraph(graphWith1Node);
-    });
-    vi.advanceTimersByTime(2000);
-    expect(saveProjectGraph).not.toHaveBeenCalled();
+  /* ================= 脏标记 ================= */
+
+  it('初始状态不脏', () => {
+    const { result } = setup();
+    expect(result.current.isDirty).toBe(false);
   });
 
-  it('persistGraph 防抖写入数据库', async () => {
+  it('markDirty 置脏', () => {
+    const { result } = setup();
+    act(() => {
+      result.current.markDirty();
+    });
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  it('markSaved 清脏', () => {
+    const { result } = setup();
+    act(() => {
+      result.current.markDirty();
+    });
+    expect(result.current.isDirty).toBe(true);
+    act(() => {
+      result.current.markSaved();
+    });
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  /* ================= 核心：markDirty 零副作用 ================= */
+
+  it('markDirty 不落库、不生成缩略图', () => {
     const { graphRef, result } = setup({ initialGraph: graphWith1Node });
     act(() => {
-      graphRef.current = graphWith1Node; // 模拟 updateGraph
-      result.current.persistGraph(graphWith1Node);
+      graphRef.current = graphWith1Node;
+      result.current.markDirty();
     });
-    // 防抖 1500ms 内不写
-    vi.advanceTimersByTime(1000);
     expect(saveProjectGraph).not.toHaveBeenCalled();
-    // 过 1500ms 触发
-    vi.advanceTimersByTime(600);
+    expect(saveProjectThumbnail).not.toHaveBeenCalled();
+    expect(renderThumbnailToDataUrl).not.toHaveBeenCalled();
+  });
+
+  it('★ markDirty 不做任何全图序列化（pan 性能回归防线）', () => {
+    const probe = countGraphStringify();
+    try {
+      const { graphRef, result } = setup({ initialGraph: graphWith1Node });
+      act(() => {
+        for (let i = 0; i < 200; i++) {
+          graphRef.current = graphWith1Node;
+          result.current.markDirty();
+        }
+      });
+      // 200 次高频调用必须零序列化 —— 旧实现每次都 JSON.stringify 全图
+      expect(probe.count).toBe(0);
+    } finally {
+      probe.restore();
+    }
+  });
+
+  it('markDirty 不会自动落库（哪怕等很久）', async () => {
+    vi.useFakeTimers();
+    const { graphRef, result } = setup({ initialGraph: graphWith1Node });
+    act(() => {
+      graphRef.current = graphWith1Node;
+      result.current.markDirty();
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(saveProjectGraph).not.toHaveBeenCalled();
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  /* ================= 显式保存 ================= */
+
+  it('save() 落库 graph 并清脏', async () => {
+    const { graphRef, result } = setup({ initialGraph: graphWith1Node });
+    act(() => {
+      result.current.markDirty();
+    });
+    await act(async () => {
+      await result.current.save();
+    });
     expect(saveProjectGraph).toHaveBeenCalledTimes(1);
+    expect(saveProjectGraph).toHaveBeenCalledWith(PROJECT_ID, expect.stringContaining('n1'));
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  it('save() 读取 graphRef 的最新值', async () => {
+    const { graphRef, result } = setup({ initialGraph: emptyGraph });
+    act(() => {
+      graphRef.current = graphWith1Node; // 模拟 updateGraph 写回 ref
+      result.current.markDirty();
+    });
+    await act(async () => {
+      await result.current.save();
+    });
     expect(saveProjectGraph).toHaveBeenCalledWith(PROJECT_ID, expect.stringContaining('n1'));
   });
 
-  it('连续多次 persistGraph 只写一次（防抖合并）', async () => {
-    const { graphRef, result } = setup({ initialGraph: graphWith1Node });
-    act(() => {
-      graphRef.current = graphWith1Node;
-      result.current.persistGraph(graphWith1Node);
-      result.current.persistGraph(graphWith1Node);
-      result.current.persistGraph(graphWith1Node);
+  it('save() 一并生成并落库缩略图', async () => {
+    const { result } = setup({ initialGraph: graphWith1Node });
+    await act(async () => {
+      await result.current.save();
     });
-    vi.advanceTimersByTime(2000);
-    expect(saveProjectGraph).toHaveBeenCalledTimes(1);
+    expect(renderThumbnailToDataUrl).toHaveBeenCalledTimes(1);
+    expect(saveProjectThumbnail).toHaveBeenCalledTimes(1);
+    expect(saveProjectThumbnail).toHaveBeenCalledWith(PROJECT_ID, THUMB);
   });
 
-  it('markSaved 后相同 graph 不触发保存', async () => {
-    const { graphRef, result } = setup({ initialGraph: graphWith1Node });
-    act(() => {
-      result.current.markSaved(graphWith1Node);
+  it('save() 只做一次全图序列化', async () => {
+    const probe = countGraphStringify();
+    try {
+      const { result } = setup({ initialGraph: graphWith1Node });
+      await act(async () => {
+        await result.current.save();
+      });
+      // serializeGraph 内部调用一次；允许 ≤2 次以兼容实现里可能的二次读取
+      expect(probe.count).toBeLessThanOrEqual(2);
+    } finally {
+      probe.restore();
+    }
+  });
+
+  it('save() 返回 true 表示保存成功', async () => {
+    const { result } = setup({ initialGraph: graphWith1Node });
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
     });
-    act(() => {
-      graphRef.current = graphWith1Node;
-      result.current.persistGraph(graphWith1Node);
+    expect(ok).toBe(true);
+  });
+
+  it('projectId 为 undefined 时 save() 是 no-op 并返回 false', async () => {
+    const { result } = setup({ noProjectId: true, initialGraph: graphWith1Node });
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
     });
-    vi.advanceTimersByTime(2000);
+    expect(ok).toBe(false);
     expect(saveProjectGraph).not.toHaveBeenCalled();
   });
 
-  it('不同 graph 会触发保存', async () => {
-    const { graphRef, result } = setup({ initialGraph: emptyGraph });
-    act(() => {
-      result.current.markSaved(emptyGraph);
-    });
-    act(() => {
-      graphRef.current = graphWith1Node;
-      result.current.persistGraph(graphWith1Node);
-    });
-    vi.advanceTimersByTime(2000);
-    expect(saveProjectGraph).toHaveBeenCalledTimes(1);
-  });
-
-  it('scheduleThumbnail 防抖生成缩略图', async () => {
-    const { result } = setup();
-    act(() => {
-      result.current.scheduleThumbnail(graphWith1Node);
-    });
-    vi.advanceTimersByTime(2000);
-    expect(renderThumbnailToDataUrl).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(600);
-    expect(renderThumbnailToDataUrl).toHaveBeenCalledTimes(1);
-    expect(saveProjectThumbnail).toHaveBeenCalledTimes(1);
-    expect(saveProjectThumbnail).toHaveBeenCalledWith(PROJECT_ID, 'data:image/png;base64,MOCK_THUMB');
-  });
+  /* ================= 缩略图细节 ================= */
 
   it('相同缩略图不重复写入', async () => {
-    const { result } = setup();
-    act(() => {
-      result.current.scheduleThumbnail(graphWith1Node);
+    const { result } = setup({ initialGraph: graphWith1Node });
+    await act(async () => {
+      await result.current.save();
     });
-    vi.advanceTimersByTime(2600);
     expect(saveProjectThumbnail).toHaveBeenCalledTimes(1);
 
-    // 第二次：renderThumbnailToDataUrl 返回相同 dataUrl，应被去重
-    act(() => {
-      result.current.scheduleThumbnail(graphWith1Node);
+    // 第二次保存：renderThumbnailToDataUrl 返回相同 dataUrl → 去重
+    await act(async () => {
+      await result.current.save();
     });
-    vi.advanceTimersByTime(2600);
     expect(saveProjectThumbnail).toHaveBeenCalledTimes(1);
   });
 
-  it('renderThumbnailToDataUrl 返回 null 时跳过', async () => {
+  it('renderThumbnailToDataUrl 返回 null 时跳过缩略图写入（graph 仍落库）', async () => {
     vi.mocked(renderThumbnailToDataUrl).mockReturnValueOnce(null);
-    const { result } = setup();
-    act(() => {
-      result.current.scheduleThumbnail(graphWith1Node);
+    const { result } = setup({ initialGraph: graphWith1Node });
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
     });
-    vi.advanceTimersByTime(2600);
     expect(saveProjectThumbnail).not.toHaveBeenCalled();
+    expect(saveProjectGraph).toHaveBeenCalledTimes(1);
+    expect(ok).toBe(true);
   });
 
-  it('卸载时 flush 待保存数据', async () => {
-    const graphRef = { current: emptyGraph } as MutableRefObject<WorkflowGraph>;
-    const { result, unmount } = renderHook(() =>
-      useWorkflowPersistence({ projectId: PROJECT_ID, graphRef }),
-    );
-    graphRef.current = graphWith1Node;
+  /* ================= 失败处理 ================= */
+
+  it('saveProjectGraph 失败 → 返回 false 并保持脏', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(saveProjectGraph).mockRejectedValueOnce(new Error('DB write failed'));
+    const { result } = setup({ initialGraph: graphWith1Node });
     act(() => {
-      result.current.persistGraph(graphWith1Node);
+      result.current.markDirty();
     });
-    // 在防抖触发之前卸载
-    vi.advanceTimersByTime(500);
-    expect(saveProjectGraph).not.toHaveBeenCalled();
-    unmount();
-    // 卸载立刻 flush（不走 timer）
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+    expect(ok).toBe(false);
+    expect(result.current.isDirty).toBe(true); // 圆点继续提示用户
+    expect(warn).toHaveBeenCalledWith('[workspace] 保存图失败:', expect.any(Error));
+    warn.mockRestore();
+  });
+
+  it('saveProjectGraph 失败时不再尝试写缩略图', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(saveProjectGraph).mockRejectedValueOnce(new Error('DB write failed'));
+    const { result } = setup({ initialGraph: graphWith1Node });
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(renderThumbnailToDataUrl).not.toHaveBeenCalled();
+    expect(saveProjectThumbnail).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('saveProjectThumbnail 失败 → graph 已落库，仍返回 true 并清脏', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(saveProjectThumbnail).mockRejectedValueOnce(new Error('Thumbnail write failed'));
+    const { result } = setup({ initialGraph: graphWith1Node });
+    act(() => {
+      result.current.markDirty();
+    });
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+    expect(saveProjectGraph).toHaveBeenCalledTimes(1);
+    expect(ok).toBe(true);
+    expect(result.current.isDirty).toBe(false);
+    expect(warn).toHaveBeenCalledWith('[workspace] 保存缩略图失败:', expect.any(Error));
+    warn.mockRestore();
+  });
+
+  /* ================= 保存期间的新改动 ================= */
+
+  it('保存期间又有新改动 → 保持脏（让用户再存一次）', async () => {
+    let release!: () => void;
+    vi.mocked(saveProjectGraph).mockImplementationOnce(
+      () => new Promise<void>((resolve) => { release = () => resolve(); }),
+    );
+    const { result } = setup({ initialGraph: graphWith1Node });
+    act(() => {
+      result.current.markDirty();
+    });
+
+    let savePromise!: Promise<boolean>;
+    act(() => {
+      savePromise = result.current.save();
+    });
+
+    // 保存进行中又改了一次
+    act(() => {
+      result.current.markDirty();
+    });
+
+    await act(async () => {
+      release();
+      await savePromise;
+    });
+
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  it('同一批改动并发 save() 只落库一次（防重入）', async () => {
+    const { result } = setup({ initialGraph: graphWith1Node });
+    act(() => {
+      result.current.markDirty();
+    });
+    await act(async () => {
+      await Promise.all([result.current.save(), result.current.save()]);
+    });
     expect(saveProjectGraph).toHaveBeenCalledTimes(1);
   });
 
-  it('markSaved 后卸载时也不重写', async () => {
+  /* ================= 卸载：不隐式保存 ================= */
+
+  it('卸载时不落库（纯 ComfyUI 语义 —— 关闭确认框接管）', () => {
     const graphRef = { current: emptyGraph } as MutableRefObject<WorkflowGraph>;
     const { result, unmount } = renderHook(() =>
       useWorkflowPersistence({ projectId: PROJECT_ID, graphRef }),
     );
-    graphRef.current = graphWith1Node;
-    act(() => {
-      result.current.markSaved(graphWith1Node);
-    });
-    act(() => {
-      result.current.persistGraph(graphWith1Node);
-    });
-    vi.advanceTimersByTime(500);
-    unmount();
-    expect(saveProjectGraph).not.toHaveBeenCalled();
-  });
-
-  it('saveProjectGraph 抛错时静默 warn（不阻塞后续写入）', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.mocked(saveProjectGraph).mockRejectedValueOnce(new Error('DB write failed'));
-    const { graphRef, result } = setup({ initialGraph: graphWith1Node });
     act(() => {
       graphRef.current = graphWith1Node;
-      result.current.persistGraph(graphWith1Node);
+      result.current.markDirty();
     });
-    vi.advanceTimersByTime(1600);
-    // 让 promise 解析 + 触发 catch
-    await vi.waitFor(() => {
-      expect(warn).toHaveBeenCalledWith(
-        '[workspace] 保存图失败:',
-        expect.any(Error),
-      );
-    });
-    warn.mockRestore();
-  });
-
-  it('saveProjectThumbnail 抛错时静默 warn', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.mocked(saveProjectThumbnail).mockRejectedValueOnce(new Error('Thumbnail write failed'));
-    const { result } = setup();
-    act(() => {
-      result.current.scheduleThumbnail(graphWith1Node);
-    });
-    vi.advanceTimersByTime(2600);
-    await vi.waitFor(() => {
-      expect(warn).toHaveBeenCalledWith(
-        '[workspace] 保存缩略图失败:',
-        expect.any(Error),
-      );
-    });
-    warn.mockRestore();
-  });
-
-  it('scheduleThumbnail 第二次调用取消上一次 timer', async () => {
-    const { result } = setup();
-    act(() => {
-      result.current.scheduleThumbnail(graphWith1Node);
-    });
-    vi.advanceTimersByTime(1000); // 未到 2500ms
-    expect(renderThumbnailToDataUrl).not.toHaveBeenCalled();
-    // 第二次调用 → 取消第一次 timer，重新调度
-    act(() => {
-      result.current.scheduleThumbnail(graphWith1Node);
-    });
-    vi.advanceTimersByTime(2000); // 总计 3000ms，但第二次 timer 只过了 2000ms
-    expect(renderThumbnailToDataUrl).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(600); // 第二次 timer 过了 2600ms
-    expect(renderThumbnailToDataUrl).toHaveBeenCalledTimes(1);
-    expect(saveProjectThumbnail).toHaveBeenCalledTimes(1);
-  });
-
-  it('DEBUG: 检查 thumbTimerRef.current 在第二次调用时 truthy', async () => {
-    const graphRef = { current: emptyGraph } as MutableRefObject<WorkflowGraph>;
-    // 用 ref 拦截器 — 覆写 scheduleThumbnail 验证
-    const { result } = renderHook(() =>
-      useWorkflowPersistence({ projectId: PROJECT_ID, graphRef }),
-    );
-    // Hook 返回的 scheduleThumbnail 闭包内的 thumbTimerRef 是 hook 内部的 ref
-    // 我们无法直接访问，但通过观察行为推断：
-    // 连续调用 scheduleThumbnail 6 次 → 每次应取消上次
-    for (let i = 0; i < 3; i++) {
-      act(() => {
-        result.current.scheduleThumbnail(graphWith1Node);
-      });
-      vi.advanceTimersByTime(1000);
-    }
-    // 最后一次调用后 advance 2600ms → 只触发 1 次（取消前面所有）
-    vi.advanceTimersByTime(2600);
-    expect(renderThumbnailToDataUrl).toHaveBeenCalledTimes(1);
-    expect(saveProjectThumbnail).toHaveBeenCalledTimes(1);
-  });
-
-  it('timer 触发时 graphRef.current 已被 markSaved 同步 → 跳过写入', async () => {
-    const { graphRef, result } = setup({ initialGraph: emptyGraph });
-    act(() => {
-      result.current.markSaved(emptyGraph);
-    });
-    // 先改 graphRef 再 persistGraph（最新 serialized != emptyGraph serialized）
-    graphRef.current = graphWith1Node;
-    act(() => {
-      result.current.persistGraph(graphWith1Node);
-    });
-    vi.advanceTimersByTime(500); // 未到 1500ms
-    // 在 timer 触发前 markSaved 把 lastSavedRef 同步成 graphWith1Node
-    act(() => {
-      result.current.markSaved(graphWith1Node);
-    });
-    vi.advanceTimersByTime(1500); // timer 触发
-    expect(saveProjectGraph).not.toHaveBeenCalled();
-  });
-
-  it('卸载时 noProjectId → 不 flush', async () => {
-    const graphRef = { current: emptyGraph } as MutableRefObject<WorkflowGraph>;
-    const { result, unmount } = renderHook(() =>
-      useWorkflowPersistence({ projectId: undefined, graphRef }),
-    );
-    graphRef.current = graphWith1Node;
-    act(() => {
-      result.current.persistGraph(graphWith1Node);
-    });
-    vi.advanceTimersByTime(500);
     unmount();
     expect(saveProjectGraph).not.toHaveBeenCalled();
   });
 
-  it('卸载 flush 时 saveProjectGraph 抛错时静默 warn', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.mocked(saveProjectGraph).mockRejectedValueOnce(new Error('Unmount flush failed'));
+  it('卸载时不生成缩略图', () => {
     const graphRef = { current: emptyGraph } as MutableRefObject<WorkflowGraph>;
     const { result, unmount } = renderHook(() =>
       useWorkflowPersistence({ projectId: PROJECT_ID, graphRef }),
     );
-    graphRef.current = graphWith1Node;
     act(() => {
-      result.current.persistGraph(graphWith1Node);
+      graphRef.current = graphWith1Node;
+      result.current.markDirty();
     });
-    vi.advanceTimersByTime(500);
     unmount();
-    await vi.waitFor(() => {
-      expect(warn).toHaveBeenCalledWith(
-        '[workspace] unmount flush 保存失败:',
-        expect.any(Error),
-      );
-    });
-    warn.mockRestore();
+    expect(renderThumbnailToDataUrl).not.toHaveBeenCalled();
+    expect(saveProjectThumbnail).not.toHaveBeenCalled();
   });
 });

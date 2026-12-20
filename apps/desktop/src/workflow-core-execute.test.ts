@@ -225,7 +225,7 @@ describe('workflow-core/execute', () => {
     expect(result.outputs.b).toBe('hello upstream');
   });
 
-  it('节点执行抛错 → 不中断后续节点', async () => {
+  it('节点执行抛错 → 阻止依赖它的下游伪装成功，独立分支继续', async () => {
     // 1 个 transform 节点缺 pattern
     const graph: WorkflowGraph = {
       id: 'g1',
@@ -234,6 +234,7 @@ describe('workflow-core/execute', () => {
         { ...makeNode('a', 'text'), params: { content: 'a' } },
         { ...makeNode('b', 'transform'), params: { operation: 'template' } }, // 缺 pattern
         makeNode('c', 'text'),
+        { ...makeNode('d', 'text'), params: { content: 'independent' } },
       ],
       edges: [
         { id: 'e1', source: 'a', target: 'b' },
@@ -245,14 +246,47 @@ describe('workflow-core/execute', () => {
     // b 失败
     expect(result.outputs.b).toBeNull();
     expect(result.logs.find((l) => l.nodeId === 'b' && l.level === 'error')).toBeDefined();
-    // 但 c 仍执行
-    expect(result.outputs.c).toBeDefined();
+    // 下游依赖失败结果，必须标记跳过，不能伪装成成功。
+    expect(result.outputs.c).toBeNull();
+    expect(result.logs.find((l) => l.nodeId === 'c' && l.level === 'error')?.message).toMatch(/上游节点未成功/);
+    expect(result.outputs.d).toBe('independent');
   });
 
-  it('多上游 → collectInputs 给每个上游 ID 一个字段', async () => {
-    // 三个上游汇到一个 merge 节点
-    // collectInputs 会把第一个上游也存入 `input` 字段，所以 merge 看到 4 个 sources
-    // (input:'A', a:'A', b:'B', c:'C')，但 array mode 只接受非 null，输出 ['A', 'A', 'B', 'C']
+  it('PPT 节点可读取拓扑序中已完成的分析产出', async () => {
+    const exportPpt = vi.fn(async () => ({ fileName: '成果.pptx', size: 2048 }));
+    const graph: WorkflowGraph = {
+      id: 'ppt-graph',
+      name: '通勤分析',
+      nodes: [
+        { ...makeNode('source', 'text'), params: { content: '工作日通勤量：1200' } },
+        { ...makeNode('report', 'report'), params: { title: '通勤分析结论' } },
+        { ...makeNode('ppt', 'export-ppt'), params: { title: '通勤分析成果' } },
+      ],
+      edges: [
+        { id: 'e1', source: 'source', target: 'report' },
+        { id: 'e2', source: 'report', target: 'ppt' },
+      ],
+    };
+    const result = await execute({
+      graph,
+      inputs: {},
+      export: { exportPpt },
+    });
+    expect(result.outputs.ppt).toEqual({ fileName: '成果.pptx', size: 2048 });
+    expect(exportPpt).toHaveBeenCalledWith(expect.objectContaining({
+      title: '通勤分析成果',
+      nodeOutputs: expect.objectContaining({
+        source: '工作日通勤量：1200',
+        report: expect.stringContaining('工作日通勤量：1200'),
+      }),
+    }));
+  });
+
+  it('多上游 → merge 不重复计入第一个上游', async () => {
+    // 三个上游汇到一个 merge 节点。
+    // collectInputs 在多上游时会把第一个上游同时写进 `input` 和它自己的 nodeId key
+    // （后者供多输入节点按 ID 取值），所以 merge / report 必须跳过 `input` 别名，
+    // 否则第一个上游会被算两遍。
     const graph: WorkflowGraph = {
       id: 'g1',
       name: '',
@@ -270,16 +304,13 @@ describe('workflow-core/execute', () => {
     };
     const ctx: ExecutionContext = { graph, inputs: {} };
     const result = await execute(ctx);
-    // 这是 collectInputs + merge 的实际行为，验证 invariant：多上游能正确到达 merge
-    expect(result.outputs.m).toHaveLength(4);
-    expect(result.outputs.m).toContain('A');
-    expect(result.outputs.m).toContain('B');
-    expect(result.outputs.m).toContain('C');
+    // 每个上游恰好出现一次，顺序与 edges 声明一致
+    expect(result.outputs.m).toEqual(['A', 'B', 'C']);
   });
 });
 
 describe('workflow-core/execute - 错误注入', () => {
-  it('lm.complete 抛错 → text-gen 节点 fail log + 后续节点继续', async () => {
+  it('lm.complete 抛错 → text-gen fail log + 依赖节点跳过 + 独立节点继续', async () => {
     const graph: WorkflowGraph = {
       id: 'g1',
       name: '',
@@ -287,6 +318,7 @@ describe('workflow-core/execute - 错误注入', () => {
         { ...makeNode('a', 'text'), params: { content: 'hello' } },
         { ...makeNode('b', 'text-gen'), params: { instruction: 'test' } },
         { ...makeNode('c', 'text'), params: { content: 'c' } },
+        { ...makeNode('d', 'text'), params: { content: 'independent' } },
       ],
       edges: [
         { id: 'e1', source: 'a', target: 'b' },
@@ -305,8 +337,8 @@ describe('workflow-core/execute - 错误注入', () => {
     expect(result.outputs.b).toBeNull();
     expect(result.logs.find((l) => l.nodeId === 'b' && l.level === 'error')).toBeDefined();
     expect(lm.complete).toHaveBeenCalledTimes(1);
-    // c 仍执行
-    expect(result.outputs.c).toBeDefined();
+    expect(result.outputs.c).toBeNull();
+    expect(result.outputs.d).toBe('independent');
   });
 
   it('export.exportPpt 调用 → export-ppt 节点成功', async () => {

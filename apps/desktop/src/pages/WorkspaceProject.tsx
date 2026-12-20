@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import { Workflow, PanelRight, MousePointer2, GitBranch, FileQuestion, Crosshair } from "lucide-react";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { ReactFlowProvider, type NodeChange, useReactFlow } from "@xyflow/react";
 import {
@@ -23,6 +24,7 @@ import WorkflowToolbar from "@/components/workflow/WorkflowToolbar";
 import GlobalChatBar from "@/components/workflow/GlobalChatBar";
 import RunStatusToolbar from "@/components/workflow/RunStatusToolbar";
 import ExecutionLogPanel from "@/components/workflow/ExecutionLogPanel";
+import NodeDetailPanel from "@/components/workflow/NodeDetailPanel";
 import {
   EMPTY_GRAPH,
   serializeGraph,
@@ -39,6 +41,7 @@ import { useCompiledGraph } from "@/hooks/useCompiledGraph";
 import { useCanvasDrop } from "@/hooks/useCanvasDrop";
 import { useMapSyncBack } from "@/hooks/useMapSyncBack";
 import { useWorkspaceTabsStore } from "@/stores/workspaceTabsStore";
+import { registerWorkspaceSaver } from "@/lib/workspaceSaveRegistry";
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
@@ -50,12 +53,17 @@ function WorkspaceCanvas(props: {
   viewportCenterRef: React.MutableRefObject<(() => { x: number; y: number }) | null>;
   nodeMessages: Map<string, NodeChatMessage[]>;
   nodeDrafts: Map<string, string>;
+  nodeChatErrors: Map<string, string>;
   pendingNodeIds: Set<string>;
   nodeStatuses: Record<string, NodeExecutionStatus>;
+  nodeOutputs: Record<string, unknown>;
   onNodeClick: (nodeId: string) => void;
   onNodeDoubleClick: (nodeId: string) => void;
   onPaneClick: () => void;
   onNodeDragStart: () => void;
+  /** pan 开始 / 结束 —— 透传给 WorkflowCanvas，用于切渲染降级 */
+  onPanStart?: () => void;
+  onPanEnd?: () => void;
   onNodesChange: (changes: NodeChange[]) => void;
   onNodeDragStop: (nodeId: string, position: { x: number; y: number }) => void;
   onConnect: (c: {
@@ -81,12 +89,16 @@ function WorkspaceCanvas(props: {
     viewportCenterRef,
     nodeMessages,
     nodeDrafts,
+    nodeChatErrors,
     pendingNodeIds,
     nodeStatuses,
+    nodeOutputs,
     onNodeClick,
     onNodeDoubleClick,
     onPaneClick,
     onNodeDragStart,
+    onPanStart,
+    onPanEnd,
     onNodesChange,
     onNodeDragStop,
     onConnect,
@@ -128,10 +140,13 @@ function WorkspaceCanvas(props: {
       messages={nodeMessages}
       drafts={nodeDrafts}
       pendingNodeIds={pendingNodeIds}
+      nodeChatErrors={nodeChatErrors}
       onNodeClick={onNodeClick}
       onNodeDoubleClick={onNodeDoubleClick}
       onPaneClick={onPaneClick}
       onNodeDragStart={onNodeDragStart}
+      onPanStart={onPanStart}
+      onPanEnd={onPanEnd}
       onNodesChange={onNodesChange}
       onNodeDragStop={onNodeDragStop}
       onConnect={onConnect}
@@ -141,6 +156,7 @@ function WorkspaceCanvas(props: {
       onSendChat={onSendChat}
       onMaximizeNode={onMaximizeNode}
       nodeStatuses={nodeStatuses}
+      nodeOutputs={nodeOutputs}
       attachmentDragging={nodeDragging}
       attachmentAbove={
         activeNodeId ? (() => {
@@ -196,7 +212,8 @@ function WorkspaceCanvas(props: {
               content={
                 (activeNode?.params.content as string | undefined) ?? ''
               }
-              messages={[]}
+              messages={nodeMessages.get(activeNodeId) ?? []}
+              error={nodeChatErrors.get(activeNodeId)}
               pending={pendingNodeIds.has(activeNodeId)}
               nodeType={activeNode?.type ?? 'text'}
               inputImage={inputImage}
@@ -229,8 +246,11 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
   const initialGraphFromTemplate = location.state?.initialGraph as
     | WorkflowGraph
     | undefined;
+  const [compileNotice, setCompileNotice] = useState<string | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [graph, setGraph] = useState<WorkflowGraph>(EMPTY_GRAPH);
   // 双击激活的节点（编辑器展开）
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
@@ -253,11 +273,36 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
   // Viewport center callback — populated by WorkflowCanvas
   const viewportCenterRef = useRef<(() => { x: number; y: number }) | null>(null);
 
-  /** 工作流持久化（hook — graph_data + 缩略图防抖写入 + 卸载 flush） */
-  const { persistGraph, markSaved, isDirty } = useWorkflowPersistence({
+  /** 工作流持久化（hook — 改动只留内存标脏，显式保存才落库） */
+  const { markDirty, save, markSaved, isDirty } = useWorkflowPersistence({
     projectId: id,
     graphRef,
   });
+
+  /**
+   * pan 开始 / 结束 —— **只给性能记录器打点，不做任何渲染降级**。
+   *
+   * 这里原本会给根容器挂 `.rf-panning`，用 `backdrop-filter: none !important`
+   * 一次性关掉全树 331 个元素的模糊层。**实测证明它就是卡顿源本身，已删除**
+   * （样式见 globals.scss 末尾的说明注释）。
+   *
+   * 真实 Tauri 窗口（WKWebView）的记录器数据：19 次 pan 里 4 次出现半秒级冻结
+   * （dt = 1177 / 819 / 540 / 448 ms），冻结起点全部落在按下后 6-17ms，与这个
+   * `classList.add` 的偏移（0-1ms）几乎重合。冻结期间事件循环心跳（50ms setTimeout）
+   * 最大间隔仅 51-56ms，且同窗口记到 530 次 pointermove —— 主线程活着、事件处理
+   * 正常，但 rAF 一次都没派发 ⇒ 阻塞在合成器 / GPU 层。拆除 5 个真实 backdrop-blur
+   * 层会迫使 WKWebView 重建整棵图层树，这就是那半秒。
+   *
+   * 现在 pan 期间零 DOM 操作、零样式变更、零 React 重渲染。
+   */
+  const handlePanStart = useCallback(() => {
+    // 记录器打点（未安装时为 undefined，可选调用即可）
+    window.__panRecorderHook?.('moveStart');
+  }, []);
+
+  const handlePanEnd = useCallback(() => {
+    window.__panRecorderHook?.('moveEnd');
+  }, []);
 
   /** 把「有未落库改动」上报给标签栏，让标签显示圆点。 */
   const setTabDirty = useWorkspaceTabsStore((s) => s.setDirty);
@@ -266,22 +311,57 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
   }, [id, isDirty, setTabDirty]);
 
   /**
-   * mutation 入口：更新 state 并触发防抖持久化。
-   * 与 setGraph 形态一致（支持直接值或 updater），但初始加载请直接用 setGraph。
+   * 注册保存回调到全局注册表 —— 让标签栏保存按钮 / 关闭确认框 / 窗口关闭
+   * 拦截都能保存本实例（graph state 只存在于这里）。
+   *
+   * 所有实例都要注册（不只是前台）：关闭应用窗口时需要能保存后台标签。
+   */
+  useEffect(() => {
+    if (!id) return;
+    return registerWorkspaceSaver(id, save);
+  }, [id, save]);
+
+  /**
+   * mutation 入口：更新 state **并置脏**（ComfyUI 语义：改动只留内存，
+   * 显式保存才落库）。
+   *
+   * 下一个值在事件处理器里直接算（不放在 setGraph 的 updater 里）——
+   * React 19 StrictMode 下 updater 会跑两次，且渲染阶段产生副作用是反模式。
+   * `graphRef.current` 必须**同步**赋值：同一事件里连续调 updateGraph 时，
+   * 第二次要读到第一次的 next。
    */
   const updateGraph = useCallback(
     (updater: WorkflowGraph | ((prev: WorkflowGraph) => WorkflowGraph)) => {
+      const prev = graphRef.current;
+      const next =
+        typeof updater === "function"
+          ? (updater as (p: WorkflowGraph) => WorkflowGraph)(prev)
+          : updater;
+      graphRef.current = next; // 同步 ref —— 链式调用安全
+      setGraph(next);
+      markDirty(); // 只置脏：不序列化、不落库、不调度定时器
+    },
+    [markDirty],
+  );
+
+  /**
+   * 只更新 state、**不置脏**的 mutation 入口 —— 专供高频瞬时更新用。
+   *
+   * 唯一使用点是拖拽途中的 position 回写（onNodesChange）：React Flow 受控模式
+   * 必须回写 position 否则节点弹回原位，但每步都走 updateGraph 会让脏标记
+   * 在拖拽途中反复抖动（且历史上还会触发全图 JSON.stringify）。
+   *
+   * 松手时 `onNodeDragStop` → `handleUpdateNode` → `updateGraph` 统一置脏。
+   */
+  const updateGraphTransient = useCallback(
+    (updater: (prev: WorkflowGraph) => WorkflowGraph) => {
       setGraph((prev) => {
-        const next =
-          typeof updater === "function"
-            ? (updater as (p: WorkflowGraph) => WorkflowGraph)(prev)
-            : updater;
-        graphRef.current = next; // 同步 ref
-        persistGraph(next); // 调度防抖保存
+        const next = updater(prev);
+        graphRef.current = next; // 同步 ref（松手置脏时要读到最新位置）
         return next;
       });
     },
-    [persistGraph, graphRef],
+    [],
   );
 
   /** 工作流操作历史（hook — 抽到 useWorkflowHistory） */
@@ -297,17 +377,19 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
   const {
     executing,
     executionResult,
+    nodeOutputs,
     nodeStatuses,
     run: runWorkflow,
     clearStatuses: clearNodeStatuses,
     clearResult: clearExecutionResult,
-  } = useWorkflowExecution({ graphRef });
+  } = useWorkflowExecution({ graphRef, projectId: id });
 
   /** 节点对话状态（hook — 抽到 useNodeChat） */
   const {
     nodeMessages,
     nodeDrafts,
     pendingNodeIds,
+    nodeChatErrors,
     setDraft: handleDraftChange,
     sendChat: handleSendChat,
     abortChat: handleAbort,
@@ -356,13 +438,16 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
             ? initialGraphFromTemplate
             : parseGraphData(p?.graphData ?? null, EMPTY_GRAPH);
           setGraph(initial);
-          markSaved(initial);
+          markSaved();
         }
         await touchProject(id);
         // 模板创建的图需立即持久化，避免刷新丢失
         if (!cancelled && initialGraphFromTemplate) {
           await saveProjectGraph(id!, serializeGraph(initialGraphFromTemplate));
         }
+      } catch (error) {
+        console.warn("[workspace] 项目加载失败", error);
+        if (!cancelled) setLoadError(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -449,17 +534,18 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
   // 键盘事件 — Delete 删除选中节点
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (id && useWorkspaceTabsStore.getState().activeId !== id) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && activeNodeId) {
         // 不要在有焦点于 input/textarea 时触发
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('input, textarea, select, button, [contenteditable]')) return;
         e.preventDefault();
         handleDeleteNode();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeNodeId, handleDeleteNode]);
+  }, [activeNodeId, handleDeleteNode, id]);
 
   // 暴露 handleAddNode 到 window（dev/E2E 用，避开 hover flyout 的脆弱性）
   //
@@ -483,59 +569,91 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
   /* ---- 工作流执行 ---- 由 useWorkflowExecution 提供 runWorkflow / abortWorkflow ---- */
 
   /** 全局 Chat Bar 提交：把自然语言编译为 WorkflowGraph，替换当前画布 */
-  const { compileGraph: handleGlobalCompile } = useCompiledGraph({
+  const { compileGraph: applyCompiledGraph } = useCompiledGraph({
     updateGraph,
     pushHistory,
   });
+
+  const handleGlobalCompile = useCallback((
+    compiled: WorkflowGraph,
+    explanation: string,
+    previous?: WorkflowGraph,
+  ) => {
+    applyCompiledGraph(compiled, explanation, previous);
+    setCompileNotice(explanation);
+  }, [applyCompiledGraph]);
+
+  useEffect(() => {
+    const prompt = (location.state as { initialPrompt?: unknown } | null)?.initialPrompt;
+    if (typeof prompt !== "string" || !prompt.trim() || loading || !project) return;
+    setCompileNotice("描述已保留。创建工作流后，可在底部输入框继续生成流程草案。");
+  }, [location.state, loading, project]);
 
   /* ---- 导出处理 ---- */
   const { handleExport } = useExport({ graph, fileName: project?.name });
 
   if (loading) {
     return (
-      <main className="flex-1 flex items-center justify-center bg-background">
-        <div className="text-body text-muted-foreground">加载项目中...</div>
+      <main className="workflow-state" role="status" aria-label="正在加载工作流">
+        <div className="workflow-state__skeleton" aria-hidden><span /><span /><span /></div>
+        <p>正在恢复工作流与画布…</p>
       </main>
     );
   }
 
   if (!project) {
     return (
-      <main className="flex-1 flex items-center justify-center bg-background">
-        <div className="text-body text-muted-foreground">项目不存在</div>
+      <main className="workflow-state">
+        <FileQuestion size={28} strokeWidth={1.4} aria-hidden />
+        <h1>{loadError ? "暂时无法打开工作流" : "项目不存在"}</h1>
+        <p>{loadError ? "读取项目时遇到问题，请返回项目列表后重试。" : "这个项目可能已被移除，请从项目列表打开其他工作流。"}</p>
+        <button type="button" className="ui-button ui-button--secondary" onClick={() => navigate("/app/workspace")}>返回项目列表</button>
       </main>
     );
   }
 
-  return (
-    <main className="h-full w-full flex flex-col min-h-0 bg-background relative">
-      {/* 顶部工具栏条：运行按钮 + 状态 */}
-      <RunStatusToolbar
-        executing={executing}
-        executionResult={executionResult}
-        hasNodeStatuses={Object.keys(nodeStatuses).length > 0}
-        onRun={runWorkflow}
-        onClearStatuses={clearNodeStatuses}
-      />
+  const activeNode = graph.nodes.find((node) => node.id === activeNodeId) ?? null;
 
-      {/* 漂浮胶囊工具栏 */}
-      <div className="absolute left-4 top-1/2 -translate-y-1/2 z-floating">
-        <WorkflowToolbar
-          onAddNode={handleAddNode}
-          nodes={graph.nodes}
-          onSelectNode={handleFocusNode}
-          history={history}
-          onRestoreHistory={restoreHistory}
-          onClearHistory={clearHistory}
-          graphName={project?.name || graph.name}
-          onExport={handleExport}
-        />
+  return (
+    <main className="workflow-editor" aria-label="工作流编辑器">
+      <header className="workflow-editor__commands">
+        <div className="workflow-editor__identity">
+          <div className="workflow-editor__mark" aria-hidden><Workflow size={17} strokeWidth={1.6} /></div>
+          <div className="min-w-0">
+            <span className="workflow-editor__eyebrow">通衢 / 空间分析工作台</span>
+            <h1 title={project.name}>{project.name || graph.name}</h1>
+            <p><span className="workflow-editor__save-dot" data-dirty={isDirty} aria-hidden />{isDirty ? "有未保存的修改" : "所有修改已保存"}</p>
+          </div>
+        </div>
+        <div className="workflow-editor__actions">
+          <button type="button" className="ui-button ui-button--ghost"
+            aria-label={inspectorOpen ? "收起节点详情" : "打开节点详情"}
+            aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}>
+            <PanelRight aria-hidden /><span className="workflow-editor__inspector-label">节点详情</span>
+          </button>
+          <RunStatusToolbar executing={executing} executionResult={executionResult}
+            hasNodeStatuses={Object.keys(nodeStatuses).length > 0}
+            onRun={runWorkflow} onClearStatuses={clearNodeStatuses} />
+        </div>
+      </header>
+      <div className="workflow-editor__body">
+      <div className="workflow-editor__canvas">
+      <div className="workflow-editor__canvas-index" aria-hidden="true">
+        <Crosshair size={13} strokeWidth={1.5} />
+        <span>模型空间</span><i />
+        <span className="workflow-editor__canvas-index-en">MODEL SPACE</span>
+      </div>
+      <div className="workflow-editor__dock">
+        <WorkflowToolbar onAddNode={handleAddNode} nodes={graph.nodes}
+          onSelectNode={handleFocusNode} history={history}
+          onRestoreHistory={restoreHistory} onClearHistory={clearHistory}
+          graphName={project.name || graph.name} onExport={handleExport} />
       </div>
 
       {/* 一个 ReactFlowProvider 包住主画布，
           WorkflowCanvas 在内层通过 useReactFlow 拿到 setCenter */}
       <ReactFlowProvider>
-        <div className="flex-1 min-h-0 relative" onDrop={handleCanvasDrop} onDragOver={(e) => e.preventDefault()}>
+        <div className="h-full min-h-0 relative" onDrop={handleCanvasDrop} onDragOver={(e) => e.preventDefault()}>
           <WorkspaceCanvas
             graph={graph}
             activeNodeId={activeNodeId}
@@ -543,18 +661,31 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
             viewportCenterRef={viewportCenterRef}
             nodeMessages={nodeMessages}
             nodeDrafts={nodeDrafts}
+            nodeChatErrors={nodeChatErrors}
             pendingNodeIds={pendingNodeIds}
             nodeStatuses={nodeStatuses}
+            nodeOutputs={nodeOutputs}
             onNodeClick={handleNodeClick}
             onNodeDoubleClick={handleNodeDoubleClick}
             onPaneClick={handlePaneClick}
             onNodeDragStart={handleDragStart}
+            onPanStart={handlePanStart}
+            onPanEnd={handlePanEnd}
             onNodesChange={(changes: NodeChange[]) => {
-              // React Flow 11 controlled mode 必备：
-              // onNodesChange 实时写回拖拽的位置变化
+              // React Flow 受控模式必备：必须回写 position，否则节点会弹回原位。
+              //
+              // 但拖拽途中**只更新 state、不置脏** —— 见 updateGraphTransient。
+              // 历史上这里每步都会触发全图 JSON.stringify（节点带图片 base64 /
+              // GeoJSON 时是数百 KB），桌面端 WebView 上表现为明显卡顿。
+              // 松手后由 onNodeDragStop → updateGraph 统一置脏。
               for (const c of changes) {
                 if (c.type === 'position' && c.position) {
-                  handleUpdateNode(c.id, { position: c.position });
+                  updateGraphTransient((prev) => ({
+                    ...prev,
+                    nodes: prev.nodes.map((n) =>
+                      n.id === c.id ? { ...n, position: c.position! } : n,
+                    ),
+                  }));
                 }
               }
             }}
@@ -576,19 +707,56 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
       <GlobalChatBar
         onCompile={handleGlobalCompile}
         hasExistingNodes={graph.nodes.length > 0}
+        initialPrompt={loading ? undefined : (location.state as { initialPrompt?: unknown } | null)?.initialPrompt}
+        currentGraph={graph}
         hidden={!!activeNodeId}
       />
 
-      {/* 执行日志面板 — 底部浮层 */}
-      {executionResult && (
+      {compileNotice && (
+        <div className="pointer-events-none absolute bottom-20 left-1/2 z-floating w-[min(680px,calc(100vw-32px))] -translate-x-1/2">
+          <div className="pointer-events-auto flex items-start justify-between gap-3 rounded-lg border border-border-strong bg-card px-4 py-3 text-caption text-foreground shadow-elevation-2">
+            <p className="min-w-0 flex-1">{compileNotice}</p>
+            <button
+              type="button"
+              onClick={() => setCompileNotice(null)}
+              className="shrink-0 rounded px-2 py-1 text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="关闭提示"
+            >
+              知道了
+            </button>
+          </div>
+        </div>
+      )}
+
+      </div>
+      {inspectorOpen && (
+        <div className="workflow-editor__inspector">
+          <NodeDetailPanel node={activeNode}
+            messages={activeNodeId ? nodeMessages.get(activeNodeId) ?? [] : []}
+            draft={activeNodeId ? nodeDrafts.get(activeNodeId) ?? "" : ""}
+            onDraftChange={(text) => { if (activeNodeId) handleDraftChange(activeNodeId, text); }}
+            onSend={(nodeId, text) => { void handleSendChat(nodeId, text); }}
+            onClose={() => setInspectorOpen(false)} onUpdateNode={handleUpdateNode} />
+        </div>
+      )}
+      {/* 工作流运行异常 — 固定在工作台最右侧，失败项可定位到对应节点 */}
+      {executionResult?.logs.some((log) => log.level === 'error') && (
         <ExecutionLogPanel
           result={executionResult}
+          graph={graph}
+          onSelectNode={handleFocusNode}
           onClose={() => {
             clearExecutionResult();
             clearNodeStatuses();
           }}
         />
       )}
+      </div>
+      <footer className="workflow-editor__footer">
+        <span className="workflow-editor__metrics"><span><GitBranch aria-hidden />{graph.nodes.length} 个节点</span><i aria-hidden />{graph.edges.length} 条连线</span>
+        <span className="workflow-editor__selection"><MousePointer2 aria-hidden />{activeNode ? activeNode.title : "未选择节点"}</span>
+        <span className="workflow-editor__hint">双击编辑内容 · 拖动端口连接 · Delete 删除选中节点</span>
+      </footer>
     </main>
   );
 }

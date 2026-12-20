@@ -16,6 +16,7 @@ export interface User {
 
 export interface AuthState {
   user: User | null;
+  lastGuestUsername: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
@@ -33,6 +34,7 @@ export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       user: null,
+      lastGuestUsername: null,
       isAuthenticated: false,
       isLoading: false,
       error: null,
@@ -97,6 +99,7 @@ export const useAuthStore = create<AuthState>()(
             // 已有同名游客 → 直接登录
             set({
               user: toUIUser(existing),
+              lastGuestUsername: existing.username,
               isAuthenticated: true,
               isLoading: false,
               error: null,
@@ -107,6 +110,7 @@ export const useAuthStore = create<AuthState>()(
           const created = await createGuestUser(trimmed);
           set({
             user: toUIUser(created),
+            lastGuestUsername: created.username,
             isAuthenticated: true,
             isLoading: false,
             error: null,
@@ -136,6 +140,7 @@ export const useAuthStore = create<AuthState>()(
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         user: state.user,
+        lastGuestUsername: state.lastGuestUsername,
         isAuthenticated: state.isAuthenticated,
       }),
     },

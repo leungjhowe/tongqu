@@ -20,11 +20,13 @@
     "react-dom": "^19.3.0"
   },
   "dependencies": {
+    "@comfyorg/litegraph": "^0.17.2",
     "@tongqu/ai-core": "workspace:*",
     "@tongqu/asset-core": "workspace:^",
     "@tongqu/shared": "workspace:*",
     "@tongqu/workflow-core": "workspace:*",
     "@xyflow/react": "^12.11.6",
+    "echarts": "^6.1.0",
     "lucide-react": "^1.47.0",
     "react-dropzone": "^20.1.2",
     "react-mentions": "^4.4.10",

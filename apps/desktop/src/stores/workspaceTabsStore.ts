@@ -23,8 +23,9 @@ import { create } from "zustand";
  *   标签会全丢；sessionStorage 跨刷新存活、关窗口即清，正好匹配「一个工作
  *   会话」的语义。
  *
- * 每个标签背后的工作流本身仍然照旧持久化（`useWorkflowPersistence`
- * 防抖写 graph_data），所以「关标签」不会丢数据。
+ * 每个标签背后的工作流走 **ComfyUI 式「未保存」模型**：改动只留内存并标记
+ * `dirty`，只有显式保存（Ctrl+S / 保存按钮 / 关闭确认框选「保存」）才落库。
+ * 关标签 / 关窗口时若有 dirty，会先弹确认框（见 `WorkspaceCloseGuard`）。
  */
 
 /** sessionStorage 键。 */
@@ -42,10 +43,29 @@ export interface WorkspaceTab {
   openedAt: number;
 }
 
+/**
+ * 待用户确认的关闭请求。
+ *
+ * - `tab`：关闭单个标签
+ * - `others`：关闭除 `keepId` 外的全部标签，`dirtyIds` 是其中有未保存改动的
+ * - `window`：关闭应用窗口，`dirtyIds` 是**所有**有未保存改动的标签
+ */
+export type WorkspaceCloseRequest =
+  | { kind: "tab"; projectId: string }
+  | { kind: "others"; keepId: string; dirtyIds: string[] }
+  | { kind: "window"; dirtyIds: string[] };
+
 interface WorkspaceTabsState {
   tabs: WorkspaceTab[];
   /** 当前前台标签的 projectId；null 表示一个都没开 */
   activeId: string | null;
+  /**
+   * 待用户确认的关闭请求 —— 有未保存改动时才产生。
+   *
+   * 由 `WorkspaceCloseGuard` 渲染确认框（保存 / 不保存 / 取消）。
+   * `null` 表示当前没有待确认的关闭请求。
+   */
+  closeRequest: WorkspaceCloseRequest | null;
 
   /**
    * 打开（或激活）一个工作流标签。
@@ -68,6 +88,19 @@ interface WorkspaceTabsState {
   closeOthers: (projectId: string) => void;
   /** 关闭全部标签。 */
   closeAll: () => void;
+
+  /**
+   * 请求关闭一个标签。
+   *
+   * 无未保存改动 → 直接关闭；有改动 → 挂起为 `closeRequest` 等用户确认。
+   */
+  requestCloseTab: (projectId: string) => void;
+  /** 请求关闭除指定标签外的全部标签（有脏标签时挂起为 `closeRequest`）。 */
+  requestCloseOthers: (projectId: string) => void;
+  /** 直接设置关闭请求（窗口关闭拦截用 —— 它不经过标签栏）。 */
+  setCloseRequest: (request: WorkspaceCloseRequest | null) => void;
+  /** 取消待确认的关闭请求（用户点「取消」）。 */
+  cancelCloseRequest: () => void;
 }
 
 /**
@@ -151,6 +184,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>((set, get) => {
 
   return {
     ...loadFromSession(),
+    closeRequest: null,
 
     openTab: (projectId, name) => {
       const { tabs, activeId } = get();
@@ -213,6 +247,39 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>((set, get) => {
 
     closeAll: () => {
       commit({ tabs: [], activeId: null });
+    },
+
+    requestCloseTab: (projectId) => {
+      const { tabs } = get();
+      const target = tabs.find((t) => t.projectId === projectId);
+      if (!target) return;
+      // 没有未保存改动 → 直接关，不打扰用户
+      if (!target.dirty) {
+        get().closeTab(projectId);
+        return;
+      }
+      set({ closeRequest: { kind: "tab", projectId } });
+    },
+
+    requestCloseOthers: (projectId) => {
+      const { tabs } = get();
+      if (!tabs.some((t) => t.projectId === projectId)) return;
+      const dirtyIds = tabs
+        .filter((t) => t.projectId !== projectId && t.dirty)
+        .map((t) => t.projectId);
+      if (dirtyIds.length === 0) {
+        get().closeOthers(projectId);
+        return;
+      }
+      set({ closeRequest: { kind: "others", keepId: projectId, dirtyIds } });
+    },
+
+    setCloseRequest: (request) => {
+      set({ closeRequest: request });
+    },
+
+    cancelCloseRequest: () => {
+      set({ closeRequest: null });
     },
   };
 });

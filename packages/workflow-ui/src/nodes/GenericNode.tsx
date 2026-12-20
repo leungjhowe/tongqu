@@ -1,10 +1,14 @@
+import NodeHeading from '../NodeHeading';
 import { memo, useCallback } from 'react';
 import { Handle, Position, NodeResizeControl } from '@xyflow/react';
-import type { NodeExecutionStatus } from '@tongqu/workflow-core';
+import type { NodeExecutionStatus, WorkflowNode } from '@tongqu/workflow-core';
 import { NodeStatusBadge, getNodeBorderClass } from '../NodeStatusBadge';
+import NodeParamsInline from '../NodeParamsInline';
+import type { InlineHints } from '../nodeFieldHints';
 
 interface GenericNodeProps {
   title: string;
+  type?: WorkflowNode["type"];
   params: Record<string, unknown>;
   active: boolean;
   pending?: boolean;
@@ -12,14 +16,32 @@ interface GenericNodeProps {
   onWidthChange: (w: number) => void;
   onContentChange: (v: string) => void;
   icon: string;
+  /** Legacy metadata props remain accepted for existing callers; heading icons use type. */
+  color?: string;
   label: string;
+  /** 节点内联参数编辑（ComfyUI 风格）— 参数常驻显示在节点内容区 */
+  onParamsChange: (params: Record<string, unknown>) => void;
+  fieldHints?: InlineHints | null;
+  crsWarning?: string | null;
 }
 
 const MIN_SIZE = 200;
 const MAX_SIZE = 800;
 
 function GenericNodeImpl(props: GenericNodeProps) {
-  const { params, active, pending, status, onWidthChange, icon, label } = props;
+  const {
+    params,
+    active,
+    pending,
+    status,
+    onWidthChange,
+    title,
+    type,
+    label,
+    onParamsChange,
+    fieldHints,
+    crsWarning,
+  } = props;
   const nodeWidth = (params.width as number) ?? 325;
 
   const handleResize = useCallback((_e: any, p: { width: number; height: number }) => {
@@ -28,13 +50,9 @@ function GenericNodeImpl(props: GenericNodeProps) {
   }, [onWidthChange]);
 
   return (
-    <div className={`group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${getNodeBorderClass(status, active, pending)}`} style={{ width: `${nodeWidth}px` }}>
-      {pending && (
-        <div className="absolute inset-0 rounded-xl pointer-events-none overflow-hidden z-20">
-          <div className="absolute inset-[-2px] rounded-xl" style={{ background: 'conic-gradient(from 0deg, transparent, hsl(var(--primary)) 20%, transparent 40%)', animation: 'spin 3s linear infinite' }} />
-          <div className="absolute inset-[1px] rounded-[11px] bg-card" />
-        </div>
-      )}
+    <div className={`workflow-node group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${getNodeBorderClass(status, active, pending)}`} style={{ width: `${nodeWidth}px` }}>
+      {pending && <div className="workflow-node__pending" role="status" aria-label="正在处理节点" />}
+      <NodeHeading title={title} type={type} detail={label} />
       <NodeStatusBadge status={status} />
       <NodeResizeControl position="top-left" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tl" /></NodeResizeControl>
       <NodeResizeControl position="top-right" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tr" /></NodeResizeControl>
@@ -42,10 +60,23 @@ function GenericNodeImpl(props: GenericNodeProps) {
       <NodeResizeControl position="bottom-right" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="br" /></NodeResizeControl>
       <Handle type="source" position={Position.Right} id="r" className="node-handle-area node-handle-area-right"><div className="node-handle-plus node-handle-plus-right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14" /><path d="M5 12h14" /></svg></div></Handle>
       <Handle type="target" position={Position.Left} id="l" className="!w-0 !h-0 !min-w-0 !min-h-0 !bg-transparent !border-0 !opacity-0 !pointer-events-none" />
-      <div className="flex items-center justify-center h-full overflow-hidden relative z-10" style={{ padding: `${nodeWidth * 0.1}px` }}>
-        <div className="flex flex-col items-center gap-2">
-          <span style={{ fontSize: `${nodeWidth * 0.12}px` }}>{icon}</span>
-          <span className="text-xs text-muted-foreground">{label}</span>
+      {/* 内容区 —— 参数**常驻显示**（不需要点击切换）
+          ComfyUI 风格：节点本体就是「图标 + 参数行」，一眼看清这个节点配了什么。
+          顶部留一行小图标做类型辨识，下方是参数列表。 */}
+      <div
+        className="workflow-node__params flex overflow-hidden relative z-10"
+        style={{ padding: `${nodeWidth * 0.06}px` }}
+      >
+        <div className="w-full flex flex-col min-h-0">
+          {/* 参数区 —— 常驻 */}
+          <div className="flex-1 min-h-0 overflow-y-auto" data-testid="generic-node-params">
+            <NodeParamsInline
+              node={{ id: '', type: 'text', title: '', params }}
+              onChange={onParamsChange}
+              hints={fieldHints}
+              crsWarning={crsWarning}
+            />
+          </div>
         </div>
       </div>
     </div>

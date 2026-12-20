@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, memo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useStoreApi } from '@xyflow/react';
-import { Send, ChevronDown, ChevronRight, X, Settings, Square } from 'lucide-react';
+import { Send, ChevronDown, ChevronRight, X, Settings, Square, MessageSquare } from 'lucide-react';
 import type { NodeChatMessage } from './WorkflowCanvas';
 import AssetPicker from './AssetPicker';
 import type { Asset } from './asset-types';
@@ -17,6 +17,7 @@ import {
   type ActiveModel,
   type ModelCapability,
   getNodeCapabilities,
+  createActiveModelSelection,
 } from '@tongqu/ai-core';
 
 /* 临时 mock — 后续由外部注入 */
@@ -77,58 +78,100 @@ export default function NodeAttachments({
   const storeApi = useStoreApi();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [abovePos, setAbovePos] = useState<{ x: number; y: number } | null>(null);
   const [visible, setVisible] = useState(false);
 
+  // 上一次已提交的坐标 —— 用 ref 记住，位置没变就不 setState（避免每帧重渲染 portal 子树）
+  const lastBelow = useRef<{ x: number; y: number } | null>(null);
+  const lastAbove = useRef<{ x: number; y: number } | null>(null);
+  const visibleRef = useRef(false);
+
+  // childrenAbove 每次渲染都是新引用，用布尔做 effect 依赖才能保持稳定
+  const hasAbove = !!childrenAbove;
+
+  // 事件驱动的定位：只在 viewport transform / 节点位置 / 尺寸真的变化时才测量，
+  // 且 below / above 共用同一次 getBoundingClientRect（原来是两个永不停止的 rAF 循环，
+  // 每帧各做一次强制同步布局 + 一次无条件 setState）。
   useEffect(() => {
     if (!activeNodeId) {
       setVisible(false);
+      visibleRef.current = false;
       setPos(null);
+      setAbovePos(null);
+      lastBelow.current = null;
+      lastAbove.current = null;
       return;
     }
 
-    let running = true;
     let raf = 0;
+    let retry = 0;
+    const MAX_RETRY = 60;
 
-    const tick = () => {
-      if (!running) return;
-      const el = document.querySelector(`[data-id="${activeNodeId}"]`);
-      if (el) {
-        const rect = el.getBoundingClientRect();
-        const cx = rect.left + rect.width / 2;
-        const cy = rect.bottom + 24;
-        setPos({ x: cx, y: cy });
-        if (!visible) setVisible(true);
+    /** 只读一次布局 —— below / above 共用同一个 rect */
+    const measure = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+
+      // 下方：位置真的变了（0.5px 容差）才 setState
+      const below = { x: cx, y: rect.bottom + 24 };
+      const lb = lastBelow.current;
+      if (!lb || Math.abs(lb.x - below.x) > 0.5 || Math.abs(lb.y - below.y) > 0.5) {
+        lastBelow.current = below;
+        setPos(below);
       }
-      raf = requestAnimationFrame(tick);
+
+      // 上方：只有传了 childrenAbove 才需要算
+      if (hasAbove) {
+        const above = { x: cx, y: rect.top - 12 };
+        const la = lastAbove.current;
+        if (!la || Math.abs(la.x - above.x) > 0.5 || Math.abs(la.y - above.y) > 0.5) {
+          lastAbove.current = above;
+          setAbovePos(above);
+        }
+      }
+
+      if (!visibleRef.current) {
+        visibleRef.current = true;
+        setVisible(true);
+      }
     };
 
-    raf = requestAnimationFrame(tick);
+    /** rAF 节流 —— 同一帧内多次 store 变化只测量一次 */
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const el = document.querySelector(`[data-id="${activeNodeId}"]`);
+        if (!el) {
+          // 节点 DOM 尚未挂载 / 已被移除 —— 短时自恢复轮询（上限 60 帧），
+          // 之后交还给事件驱动，避免永久空转
+          if (retry++ < MAX_RETRY) schedule();
+          return;
+        }
+        retry = 0;
+        measure(el);
+      });
+    };
+
+    // 事件驱动：viewport transform / 节点位置 / 节点尺寸变化都会触发
+    const unsubscribe = storeApi.subscribe(schedule);
+
+    // 布局变化兜底：窗口尺寸 + 画布容器尺寸（store 不会变但屏幕坐标会变）
+    window.addEventListener('resize', schedule);
+    const pane = document.querySelector('.react-flow__pane');
+    const ro = pane ? new ResizeObserver(schedule) : null;
+    if (pane && ro) ro.observe(pane);
+
+    // 首帧用 rAF（不是同步调用）—— 给节点 DOM 一帧时间挂载，时序与原实现一致
+    schedule();
 
     return () => {
-      running = false;
-      cancelAnimationFrame(raf);
+      unsubscribe();
+      window.removeEventListener('resize', schedule);
+      ro?.disconnect();
+      if (raf) cancelAnimationFrame(raf);
     };
-  }, [activeNodeId, storeApi, visible]);
-
-  const [abovePos, setAbovePos] = useState<{ x: number; y: number } | null>(null);
-
-  // 计算上方内容的位置（节点顶部上方）
-  useEffect(() => {
-    if (!activeNodeId || !childrenAbove) return;
-    let running = true;
-    let raf = 0;
-    const tick = () => {
-      if (!running) return;
-      const el = document.querySelector(`[data-id="${activeNodeId}"]`);
-      if (el) {
-        const rect = el.getBoundingClientRect();
-        setAbovePos({ x: rect.left + rect.width / 2, y: rect.top - 12 });
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => { running = false; cancelAnimationFrame(raf); };
-  }, [activeNodeId, childrenAbove]);
+  }, [activeNodeId, storeApi, hasAbove]);
 
   if (!activeNodeId || !pos) return null;
 
@@ -141,7 +184,7 @@ export default function NodeAttachments({
             left: abovePos.x,
             top: abovePos.y,
             transform: 'translate(-50%, -100%)',
-            zIndex: 100,
+            zIndex: 'var(--z-floating, 30)',
             pointerEvents: dragging ? 'none' : 'auto',
             display: dragging ? 'none' : undefined,
             visibility: visible ? 'visible' : 'hidden',
@@ -160,7 +203,7 @@ export default function NodeAttachments({
             left: pos.x,
             top: pos.y,
             transform: 'translate(-50%, 0)',
-            zIndex: 100,
+            zIndex: 'var(--z-floating, 30)',
             pointerEvents: dragging ? 'none' : 'auto',
             display: dragging ? 'none' : undefined,
             visibility: visible ? 'visible' : 'hidden',
@@ -235,7 +278,7 @@ function ApiKeyModal({ provider, onClose, onSaved }: ApiKeyModalProps) {
         {/* 会话时长 */}
         <div className="mb-4">
           <label className="text-xs text-muted-foreground mb-2 block">密钥有效期</label>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="workflow-node-chat__assets flex flex-wrap items-center gap-1.5">
             {TTL_OPTIONS.map((opt) => (
               <button
                 key={opt.label}
@@ -362,7 +405,7 @@ function ModelPickerDropdown({
 
   const colW = 220;
   // 显示悬停的供应商或选中的供应商
-  const displayProvider = hoveredProvider ?? selectedProvider;
+  const displayProvider = selectedProvider?.id === 'relay' ? selectedProvider : hoveredProvider ?? selectedProvider;
   const totalW = displayProvider && displayProvider.id !== 'relay' ? colW * 2 + 1 : colW;
   let left = screenPos.x;
   let top = screenPos.y;
@@ -373,8 +416,8 @@ function ModelPickerDropdown({
   return createPortal(
     <div
       ref={panelRef}
-      className="fixed rounded-xl bg-card border border-border shadow-elevation-3 z-[9999] overflow-hidden"
-      style={{ left, top, width: totalW }}
+      className="workflow-model-picker fixed rounded-xl bg-card border border-border shadow-elevation-3 overflow-hidden"
+      style={{ left, top, width: Math.min(totalW, window.innerWidth - 16), zIndex: 'var(--z-dropdown, 40)' }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <div className="flex">
@@ -479,16 +522,24 @@ function ModelPickerDropdown({
                 </div>
               ) : (
                 llm.relays.map((r) => (
-                  <div
-                    key={r.id}
-                    className="flex items-center gap-2 px-3 py-2 text-xs cursor-pointer hover:bg-secondary"
-                    onClick={() => {
-                      if (r.models[0]) onSelectModel(r.id, r.models[0]);
-                    }}
-                  >
-                    <span className="flex-1 truncate">{r.name}</span>
-                    <span className="text-[10px] text-muted-foreground/50">{r.models[0] ?? '未配置'}</span>
-                  </div>
+                  <section key={r.id} className="border-b border-border last:border-b-0" aria-label={r.name}>
+                    <div className="px-3 py-2 text-[11px] font-medium text-muted-foreground truncate" title={r.name}>{r.name}</div>
+                    {r.models.length === 0 ? (
+                      <div className="px-3 pb-2 text-[10px] text-muted-foreground">请先在设置中添加模型</div>
+                    ) : r.models.map((model) => {
+                      const selected = activeModel.relayId === r.id && activeModel.modelId === model;
+                      return <button
+                        key={model}
+                        type="button"
+                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors ${selected ? 'bg-primary/10 text-foreground' : 'hover:bg-secondary text-muted-foreground'}`}
+                        aria-pressed={selected}
+                        onClick={() => onSelectModel(r.id, model)}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${selected ? 'bg-primary' : 'bg-border'}`} />
+                        <span className="flex-1 truncate">{model}</span>
+                      </button>;
+                    })}
+                  </section>
                 ))
               )}
             </div>
@@ -517,6 +568,8 @@ export interface AIChatPanelProps {
   messages: NodeChatMessage[];
   draft?: string;
   pending: boolean;
+  /** 最近一次请求错误，仅显示为输入区的内联提示。 */
+  error?: string;
   onSend: (text: string) => void;
   onAbort?: () => void;
   placeholder?: string;
@@ -529,6 +582,7 @@ export function AIChatPanel({
   content,
   messages,
   pending,
+  error,
   onSend,
   onAbort,
   placeholder,
@@ -601,7 +655,7 @@ export function AIChatPanel({
   }, []);
 
   const handleSelectModel = (providerId: string, modelId: string) => {
-    llm.setActiveModel({ providerId, modelId });
+    llm.setActiveModel(createActiveModelSelection(providerId, modelId, llm.relays));
     setShowModelPicker(false);
     setSelectedProviderInline(null);
   };
@@ -622,9 +676,10 @@ export function AIChatPanel({
   };
 
   return (
-    <div className="w-[480px] rounded-xl bg-card text-card-foreground shadow-elevation-3 overflow-hidden border border-border">
-      {/* 输入区 */}
-      <div className="border-t border-border relative">
+    <div className={`workflow-node-chat ${error ? 'workflow-node-chat--error' : ''}`}>
+      <div className="workflow-node-chat__label"><MessageSquare size={14} className="text-muted-foreground" aria-hidden />节点助手<span className="ml-auto text-micro font-normal text-muted-foreground">{pending ? '正在生成…' : '基于当前节点与上游内容'}</span></div>
+      {/* 输入区；不裁剪向上弹出的资产选择器。 */}
+      <div className="relative">
         {/* 引用素材区 — pending 时禁用 */}
         <div className={`px-3 pt-2 ${pending ? 'opacity-40 pointer-events-none' : ''}`}>
           <div className="flex flex-wrap gap-1.5">
@@ -646,7 +701,8 @@ export function AIChatPanel({
                   <button
                     type="button"
                     onClick={() => handleRemoveAttachment(a.id)}
-                    className="absolute inset-0 items-center justify-center bg-background/70 text-foreground hidden group-hover:flex"
+                    aria-label={`移除素材 ${a.name}`}
+                    className="absolute inset-0 flex items-center justify-center bg-background/70 text-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -658,13 +714,13 @@ export function AIChatPanel({
               <button
                 type="button"
                 onClick={() => setShowAssetPicker(true)}
-                className="relative w-12 h-12 rounded-lg border border-dashed border-border hover:border-primary/50 hover:bg-secondary/50 flex items-center justify-center text-muted-foreground/50 hover:text-primary transition-colors"
-                title="添加素材"
+                className="workflow-node-chat__add ui-button ui-button--secondary"
+                title="添加素材" aria-label="添加素材" aria-expanded={showAssetPicker}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <line x1="12" y1="5" x2="12" y2="19" />
                   <line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
+                </svg><span>添加素材</span>
               </button>
             )}
           </div>
@@ -687,13 +743,24 @@ export function AIChatPanel({
             placeholder={pending ? 'AI 正在回复...' : getInputPlaceholder()}
             disabled={!canInput || pending}
             rows={3}
-            className={`w-full text-sm bg-transparent outline-none resize-none leading-relaxed ${
+            aria-label="节点助手指令"
+            aria-invalid={!!error}
+            className={`w-full rounded-lg border px-2 py-1.5 text-sm bg-transparent outline-none resize-none leading-relaxed ${
+              error ? 'border-destructive/70 bg-destructive/5' : 'border-transparent'
+            } ${
               canInput && !pending
-                ? 'text-foreground placeholder:text-muted-foreground/50'
-                : 'text-muted-foreground/50 cursor-not-allowed placeholder:text-muted-foreground/40'
+                ? 'text-foreground placeholder:text-muted-foreground'
+                : 'text-muted-foreground cursor-not-allowed placeholder:text-muted-foreground'
             }`}
           />
         </div>
+
+        {error && (
+          <div className="workflow-node-chat__error" role="alert" aria-live="polite">
+            <span className="workflow-node-chat__error-dot" aria-hidden="true" />
+            <span className="workflow-node-chat__error-text">{error}</span>
+          </div>
+        )}
 
         {/* 文本节点内置提示词模板 — 一键填充 */}
         {isTextNode && !pending && (
@@ -718,6 +785,7 @@ export function AIChatPanel({
             ref={triggerRef}
             type="button"
             onClick={handleTogglePicker}
+            aria-label="选择节点助手模型" aria-expanded={showModelPicker}
             className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors ${
               pending ? 'text-muted-foreground/40 cursor-not-allowed' : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
             }`}
@@ -733,7 +801,7 @@ export function AIChatPanel({
               type="button"
               onClick={() => onAbort?.()}
               className="shrink-0 w-8 h-8 flex items-center justify-center bg-destructive text-destructive-foreground rounded-lg hover:bg-destructive/90 transition-colors"
-              title="停止生成"
+              title="停止生成" aria-label="停止生成"
             >
               <Square className="w-3.5 h-3.5" />
             </button>
@@ -741,6 +809,7 @@ export function AIChatPanel({
             <button
               type="button"
               onClick={handleSend}
+              aria-label="发送节点指令"
               disabled={!canInput || !draft.trim()}
               className="shrink-0 w-8 h-8 flex items-center justify-center bg-primary text-primary-foreground rounded-lg hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
@@ -749,9 +818,6 @@ export function AIChatPanel({
           )}
         </div>
       </div>
-
-      {/* 顶部小三角 */}
-      <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 bg-card border-l border-t border-border" aria-hidden />
 
       {/* 模型选择下拉 — portal 渲染到 body */}
       <ModelPickerDropdown

@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { Sparkles, Loader2, Send } from 'lucide-react';
+import { MessageSquare, Loader2, Send, AlertCircle, Check } from 'lucide-react';
 import { createLLMCompiler, llm, type CompileResult } from '@tongqu/ai-core';
 import type { WorkflowGraph } from '@tongqu/workflow-core';
 
@@ -11,12 +11,30 @@ import type { WorkflowGraph } from '@tongqu/workflow-core';
  * 让 demo 用户也能直接看到效果。
  */
 export interface GlobalChatBarProps {
-  /** 替换当前画布图（含初始加载完成前为空图也安全） */
-  onCompile: (graph: WorkflowGraph, explanation: string) => void;
+  /**
+   * 把 AI 编译结果落盘。
+   *
+   * `previousGraph` 传入时，接收方应把 AI 漏掉的原有节点补回来 ——
+   * 增量修改场景下 LLM 可能只回传了部分节点。
+   */
+  onCompile: (
+    graph: WorkflowGraph,
+    explanation: string,
+    previousGraph?: WorkflowGraph,
+  ) => void;
   /** 默认经纬度（地图节点用），未传则用东莞 */
   mapCenter?: [number, number];
   /** 当前图不为空时，问是否追加还是替换 */
   hasExistingNodes: boolean;
+  /**
+   * 画布上现有的图 —— 传给编译器做**增量修改**。
+   *
+   * 不传的话编译器看不到画布上有什么，用户说「把飞线调粗一点」
+   * 会被当成新建请求，原有的数据节点直接丢。
+   */
+  currentGraph?: WorkflowGraph;
+  /** 从首页带过来的任务描述，在工作区首次打开时恢复到输入框。 */
+  initialPrompt?: unknown;
   /** 隐藏（编辑器展开时让位） */
   hidden?: boolean;
 }
@@ -25,6 +43,8 @@ export default function GlobalChatBar({
   onCompile,
   mapCenter = [113.74, 22.81],
   hasExistingNodes,
+  currentGraph,
+  initialPrompt,
   hidden = false,
 }: GlobalChatBarProps) {
   const [text, setText] = useState('');
@@ -32,11 +52,18 @@ export default function GlobalChatBar({
   const [lastResult, setLastResult] = useState<CompileResult | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (typeof initialPrompt === 'string' && initialPrompt.trim()) {
+      setText(initialPrompt.trim());
+    }
+  }, [initialPrompt]);
+
   // 快捷键：聚焦
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Cmd/Ctrl + K → 聚焦
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        if (!inputRef.current || inputRef.current.closest('[aria-hidden="true"]')) return;
         e.preventDefault();
         inputRef.current?.focus();
       }
@@ -55,9 +82,11 @@ export default function GlobalChatBar({
       const result = await compiler.compile({
         naturalLanguage: prompt,
         context: { mapCenter },
+        // 画布上已有图 → 走增量修改模式（保留用户原有节点）
+        existingGraph: currentGraph,
       });
       setLastResult(result);
-      onCompile(result.graph, result.explanation);
+      onCompile(result.graph, result.explanation, currentGraph);
       setText('');
     } catch (err) {
       setLastResult({
@@ -68,59 +97,38 @@ export default function GlobalChatBar({
     } finally {
       setBusy(false);
     }
-  }, [text, busy, onCompile, mapCenter]);
+  }, [text, busy, onCompile, mapCenter, currentGraph]);
 
   if (hidden) return null;
 
+  const failed = lastResult?.graph.id === 'err';
   return (
-    <div
-      className="absolute bottom-6 left-1/2 -translate-x-1/2 z-floating w-[min(640px,calc(100vw-32px))]"
-      data-testid="global-chat-bar"
-    >
-      <div className="rounded-2xl border border-border bg-card/95 backdrop-blur-md shadow-elevation-3 overflow-hidden">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-          className="flex items-center gap-2 px-4 py-3"
-        >
-          <Sparkles className="w-4 h-4 text-primary shrink-0" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={hasExistingNodes
-              ? '告诉我怎么改这个工作流（回车生成新图）'
-              : '描述你想做的工作流，例如：分析东莞出租车 GPS 数据并画热力图（⌘K 聚焦）'}
-            disabled={busy}
-            className="flex-1 bg-transparent text-body text-foreground placeholder:text-muted-foreground outline-none disabled:opacity-50"
-            data-testid="global-chat-input"
-          />
-          {busy ? (
-            <Loader2 className="w-4 h-4 text-muted-foreground animate-spin shrink-0" />
-          ) : (
-            <button
-              type="submit"
-              disabled={!text.trim()}
-              className="p-1.5 rounded-md bg-primary text-primary-foreground disabled:opacity-30 hover:bg-primary/90 transition-colors shrink-0"
-              aria-label="提交"
-              data-testid="global-chat-submit"
-            >
-              <Send className="w-4 h-4" />
-            </button>
-          )}
+    <div className="workflow-composer" data-testid="global-chat-bar">
+      <div className="workflow-composer__surface">
+        <div className="workflow-composer__meta">
+          <span><MessageSquare size={14} aria-hidden />{hasExistingNodes ? '调整工作流' : '描述分析任务'}</span>
+          <span className="workflow-composer__shortcut"><kbd>⌘ / Ctrl K</kbd> 聚焦</span>
+        </div>
+        <form onSubmit={(event) => { event.preventDefault(); void submit(); }}
+          className="workflow-composer__form" aria-busy={busy}>
+          <input ref={inputRef} type="text" value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder={hasExistingNodes ? '描述要调整的节点或分析步骤…' : '例如：导入 GPS 数据，分析并绘制热力图…'}
+            disabled={busy} aria-label="描述或修改工作流" data-testid="global-chat-input" />
+          <button type="submit" disabled={busy || !text.trim()}
+            className="ui-button ui-button--primary ui-button--sm"
+            aria-label={busy ? '正在生成工作流草案' : '生成工作流草案'} data-testid="global-chat-submit">
+            {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
+            <span>{busy ? '生成中' : '生成草案'}</span>
+          </button>
         </form>
         {lastResult && (
-          <div className="px-4 py-2 border-t border-border bg-secondary/40 text-caption text-muted-foreground flex items-center gap-2">
-            <span className={`inline-block w-1.5 h-1.5 rounded-full ${lastResult.fromLLM ? 'bg-success' : 'bg-warning'}`} />
-            <span className="flex-1 truncate">{lastResult.explanation}</span>
-            {lastResult.graph.nodes.length > 0 && (
-              <span className="text-micro text-foreground shrink-0">
-                {lastResult.graph.nodes.length} 节点 · {lastResult.graph.edges.length} 连线
-              </span>
-            )}
+          <div className="workflow-composer__result" role={failed ? 'alert' : 'status'}>
+            {failed ? <AlertCircle size={14} className="text-destructive" aria-hidden /> : <Check size={14} className="text-success" aria-hidden />}
+            <span className={failed ? 'text-destructive' : ''}>
+              {lastResult.explanation}
+              {lastResult.graph.nodes.length > 0 && <span className="workflow-composer__counts"> · {lastResult.graph.nodes.length} 节点 · {lastResult.graph.edges.length} 连线</span>}
+            </span>
           </div>
         )}
       </div>

@@ -3,17 +3,17 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../lib/utils';
 
 const nodeCardVariants = cva(
-  'relative flex flex-col gap-2 rounded border bg-card text-card-foreground shadow-elevation-1 transition-all duration-base min-w-[140px]',
+  'relative flex flex-col gap-2 rounded-xl border bg-card text-card-foreground transition-colors duration-base min-w-[140px]',
   {
     variants: {
       type: {
-        data: 'border-l-4 border-l-primary',
-        transform: 'border-l-4 border-l-ring',
-        output: 'border-l-4 border-l-destructive',
+        data: 'border-primary/40',
+        transform: 'border-border',
+        output: 'border-border-strong',
       },
       selected: {
-        true: 'shadow-glow-primary border-primary',
-        false: 'border-border',
+        true: 'border-primary ring-1 ring-primary/30',
+        false: '',
       },
     },
     defaultVariants: {
@@ -54,7 +54,7 @@ export const NodeCard = React.forwardRef<HTMLDivElement, NodeCardProps>(
       >
         {inputPorts}
         {outputPorts}
-        <div className="text-caption font-semibold uppercase tracking-wide text-muted-foreground">
+        <div className="text-caption font-medium text-muted-foreground">
           {type}
         </div>
         <div className="text-h3 text-foreground">{title}</div>

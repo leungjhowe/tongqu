@@ -2,6 +2,26 @@ import { nanoid } from 'nanoid';
 import { db } from '../db';
 import type { Project, NewProject } from '../schema';
 
+/** 不含 graphData 的列表模型；工作流 JSON 可能包含大型 GeoJSON / 图片内容。 */
+export type ProjectSummary = Pick<
+  Project,
+  'id' | 'name' | 'status' | 'thumbnailHue' | 'thumbnailData' | 'createdAt' | 'updatedAt' | 'openedAt'
+>;
+
+function toProjectSummary(row: Project): ProjectSummary {
+  const value = row as Project & Record<string, unknown>;
+  return {
+    id: value.id,
+    name: value.name,
+    status: value.status,
+    thumbnailHue: value.thumbnailHue ?? value.thumbnail_hue,
+    thumbnailData: value.thumbnailData ?? value.thumbnail_data ?? null,
+    createdAt: value.createdAt ?? value.created_at ?? null,
+    updatedAt: value.updatedAt ?? value.updated_at ?? null,
+    openedAt: value.openedAt ?? value.opened_at ?? null,
+  } as ProjectSummary;
+}
+
 function randomHue(): number {
   // 蓝紫范围（200-340），避开暖色让卡片视觉一致
   return Math.floor(200 + Math.random() * 140);
@@ -19,6 +39,36 @@ export async function getRecentProjects(
      LIMIT ?`,
     [ownerId, 'active', limit],
   );
+}
+
+/** 最近访问的项目列表不含 graph_data，避免把大型 GeoJSON/base64 一起读进首页。 */
+export async function getRecentProjectSummaries(
+  ownerId: string,
+  limit = 3,
+): Promise<ProjectSummary[]> {
+  const rows = await db.select<Project>(
+    `SELECT id, name, owner_id, status, thumbnail_hue, thumbnail_data, created_at, updated_at, opened_at
+     FROM projects
+     WHERE owner_id = ? AND status = ?
+     ORDER BY opened_at DESC
+     LIMIT ?`,
+    [ownerId, 'active', limit],
+  );
+  return rows.map(toProjectSummary);
+}
+
+/** 全部工作流列表只加载轻量元数据，不读取每个 graph_data。 */
+export async function getActiveProjectSummaries(
+  ownerId: string,
+): Promise<ProjectSummary[]> {
+  const rows = await db.select<Project>(
+    `SELECT id, name, status, thumbnail_hue, thumbnail_data, created_at, updated_at, opened_at
+     FROM projects
+     WHERE owner_id = ? AND status = ?
+     ORDER BY opened_at DESC`,
+    [ownerId, 'active'],
+  );
+  return rows.map(toProjectSummary);
 }
 
 export async function getActiveProjects(ownerId: string): Promise<Project[]> {

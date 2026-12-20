@@ -180,7 +180,7 @@ const mentionsStyle: any = {
       boxShadow: '0 8px 24px rgba(0,0,0,0.25)',
       maxHeight: 220,
       overflowY: 'auto',
-      zIndex: 9999,
+      zIndex: 'var(--z-overlay, 40)',
     },
     item: {
       padding: '6px 10px',

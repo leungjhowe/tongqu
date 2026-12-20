@@ -1,60 +1,13 @@
-import { memo, useCallback, useRef, useState } from 'react';
+import NodeHeading from './NodeHeading';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Handle, Position, NodeResizeControl } from '@xyflow/react';
 import type { NodeEditorData } from './WorkflowCanvas';
 import { NodeStatusBadge, getNodeBorderClass } from './NodeStatusBadge';
+import { resolveNodeText, fitFontRatio, fitNodeTextPadding, BASE_FONT_RATIO } from './nodeText';
+import { markdownToHtml } from './markdownHtml';
 
 interface NodeEditorProps extends NodeEditorData {
   nodeType?: string;
-}
-
-function renderMarkdown(text: string, fontSize: number): React.ReactNode {
-  const lines = text.split('\n');
-  const elements: React.ReactNode[] = [];
-  let inList = false;
-  const listItems: string[] = [];
-  const flushList = () => {
-    if (listItems.length > 0) {
-      elements.push(
-        <ul key={`list-${elements.length}`} style={{ fontSize, lineHeight: '1.6', paddingLeft: `${fontSize}px`, margin: `${fontSize * 0.2}px 0` }}>
-          {listItems.map((item, i) => <li key={i} style={{ marginBottom: `${fontSize * 0.15}px` }}>{renderInline(item)}</li>)}
-        </ul>
-      );
-      listItems.length = 0;
-    }
-    inList = false;
-  };
-  const renderInline = (t: string): React.ReactNode => {
-    const parts: React.ReactNode[] = [];
-    const regex = /(\*\*(.+?)\*\*|\*(.+?)\*|`(.+?)`)/g;
-    let lastIdx = 0;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(t)) !== null) {
-      if (match.index > lastIdx) parts.push(t.slice(lastIdx, match.index));
-      if (match[2]) parts.push(<strong key={match.index}>{match[2]}</strong>);
-      else if (match[3]) parts.push(<em key={match.index}>{match[3]}</em>);
-      else if (match[4]) parts.push(<code key={match.index} style={{ background: 'hsl(var(--secondary))', padding: '0 4px', borderRadius: '4px', fontSize: `${fontSize * 0.85}px` }}>{match[4]}</code>);
-      lastIdx = match.index + match[0].length;
-    }
-    if (lastIdx < t.length) parts.push(t.slice(lastIdx));
-    return parts.length > 0 ? parts : t;
-  };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const hMatch = line.match(/^(#{1,3})\s+(.+)$/);
-    if (hMatch) {
-      flushList();
-      const level = hMatch[1].length;
-      const Tag = level === 1 ? 'h3' : level === 2 ? 'h4' : 'h5' as keyof React.JSX.IntrinsicElements;
-      elements.push(<Tag key={`h-${i}`} style={{ fontSize: `${fontSize * (level === 1 ? 1.3 : level === 2 ? 1.15 : 1.05)}px`, fontWeight: 600, margin: `${fontSize * 0.3}px 0 ${fontSize * 0.15}px`, lineHeight: '1.4' }}>{renderInline(hMatch[2])}</Tag>);
-      continue;
-    }
-    if (/^[-*]\s+/.test(line)) { if (!inList) { flushList(); inList = true; } listItems.push(line.replace(/^[-*]\s+/, '')); continue; }
-    if (line.trim() === '') { flushList(); continue; }
-    flushList();
-    elements.push(<p key={`p-${i}`} style={{ fontSize, lineHeight: '1.6', margin: `${fontSize * 0.15}px 0` }}>{renderInline(line)}</p>);
-  }
-  flushList();
-  return elements;
 }
 
 /** 把 contentEditable 的 DOM 内容序列化回 Markdown 文本（WYSIWYG 编辑后保存） */
@@ -90,7 +43,10 @@ function serializeEditable(root: HTMLElement): string {
     const tag = el.tagName.toLowerCase();
     if (tag === 'ul' || tag === 'ol') {
       flushBuf();
-      Array.from(el.children).forEach((li) => blocks.push(`- ${inline(li)}`));
+      const ordered = tag === 'ol';
+      Array.from(el.children).forEach((li, i) => {
+        blocks.push(`${ordered ? `${i + 1}.` : '-'} ${inline(li)}`);
+      });
       return;
     }
     if (/^h[1-6]$/.test(tag)) {
@@ -129,12 +85,51 @@ const MIN_SIZE = 200;
 const MAX_SIZE = 800;
 
 function NodeEditorImpl(props: NodeEditorProps) {
-  const { title, params, active, onWidthChange, onContentChange, pending, status } = props;
-  const content = (params.content as string | undefined) ?? title ?? '';
+  const { title, params, active, onWidthChange, onContentChange, pending, status, output, type } = props;
   const nodeWidth = (params.width as number | undefined) ?? 325;
   const [editing, setEditing] = useState(false);
+  /** 编辑态冻结的正文 HTML —— 编辑期间不随后续产出刷新 */
+  const [editHtml, setEditHtml] = useState('');
   const editableRef = useRef<HTMLDivElement>(null);
   const cancelEditRef = useRef(false);
+
+  /**
+   * 用户手动编辑过卡片后，本次产出不再覆盖编辑结果；
+   * 等下一次运行（output 变化）再恢复「显示产出」。
+   */
+  const [dismissedOutput, setDismissedOutput] = useState<unknown>(undefined);
+  const outputDismissed = output !== undefined && dismissedOutput === output;
+  const { text: content, source: textSource } = resolveNodeText({
+    output,
+    paramsContent: params.content,
+    title,
+    type,
+    outputDismissed,
+  });
+
+  // 新一次运行的产出到了 → 撤销上次的「忽略产出」
+  useEffect(() => {
+    if (dismissedOutput !== undefined && dismissedOutput !== output) {
+      setDismissedOutput(undefined);
+    }
+  }, [output, dismissedOutput]);
+
+  // 长产出自动缩字号，尽量完整落在方形卡片里
+  const fontRatio = fitFontRatio(content.length);
+  const fontSize = nodeWidth * fontRatio;
+  const textPadding = fitNodeTextPadding(nodeWidth, content.length);
+  /** 字号已被压缩 → 说明文本超出居中可视区，改为顶对齐避免上下都被裁 */
+  const isLongText = fontRatio < BASE_FONT_RATIO;
+
+  /**
+   * 卡片正文 HTML。
+   *
+   * 必须走 dangerouslySetInnerHTML 而不是 React children：contentEditable
+   * 由 React 托管子节点时，用户一敲键盘 DOM 就和虚拟树脱节，失焦卸载时
+   * React 调 removeChild 会抛「node to be removed is not a child of this node」。
+   * markdownToHtml 内部已做 HTML 转义，AI 产出里的标签不会被执行。
+   */
+  const contentHtml = useMemo(() => markdownToHtml(content, fontSize), [content, fontSize]);
 
   const handleResize = useCallback((_event: any, resizeParams: { width: number; height: number }) => {
     const size = Math.round(Math.min(MAX_SIZE, Math.max(MIN_SIZE, Math.max(resizeParams.width, resizeParams.height))));
@@ -143,6 +138,9 @@ function NodeEditorImpl(props: NodeEditorProps) {
 
   const startEditing = useCallback(() => {
     cancelEditRef.current = false;
+    // 进入编辑时冻结正文 HTML：编辑期间若上游又推来新产出，
+    // 不能把用户正在改的 DOM 冲掉。
+    setEditHtml(markdownToHtml(content, fontSize));
     setEditing(true);
     requestAnimationFrame(() => {
       const el = editableRef.current;
@@ -155,7 +153,7 @@ function NodeEditorImpl(props: NodeEditorProps) {
       sel?.removeAllRanges();
       sel?.addRange(range);
     });
-  }, []);
+  }, [content, fontSize]);
 
   const commitEdit = useCallback(() => {
     setEditing(false);
@@ -163,8 +161,14 @@ function NodeEditorImpl(props: NodeEditorProps) {
     const el = editableRef.current;
     if (!el) return;
     const next = serializeEditable(el);
-    if (next !== content) onContentChange?.(next);
-  }, [content, onContentChange]);
+    // 产出模式下用户没改内容 → 不写回，避免把 output 固化成 params.content
+    if (next === content) return;
+    if (textSource === 'output') {
+      // 用户在产出上直接改：固化进 params.content，本次产出不再覆盖
+      setDismissedOutput(output);
+    }
+    onContentChange?.(next);
+  }, [content, onContentChange, output, textSource]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
@@ -183,15 +187,11 @@ function NodeEditorImpl(props: NodeEditorProps) {
 
   return (
     <div
-      className={`group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${getNodeBorderClass(status, active, pending)}`}
+      className={`workflow-node group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${getNodeBorderClass(status, active, pending)}`}
       style={{ width: `${nodeWidth}px` }}
     >
-      {pending && (
-        <div className="absolute inset-0 rounded-xl pointer-events-none overflow-hidden z-20">
-          <div className="absolute inset-[-2px] rounded-xl" style={{ background: 'conic-gradient(from 0deg, transparent, hsl(var(--primary)) 20%, transparent 40%)', animation: 'spin 3s linear infinite' }} />
-          <div className="absolute inset-[1px] rounded-[11px] bg-card" />
-        </div>
-      )}
+      {pending && <div className="workflow-node__pending" role="status" aria-label="正在处理节点" />}
+      <NodeHeading title={title} type={type} />
       <NodeStatusBadge status={status} />
       <NodeResizeControl position="top-left" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tl" /></NodeResizeControl>
       <NodeResizeControl position="top-right" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tr" /></NodeResizeControl>
@@ -201,7 +201,7 @@ function NodeEditorImpl(props: NodeEditorProps) {
       <Handle type="source" position={Position.Right} id="r" className="node-handle-area node-handle-area-right"><div className="node-handle-plus node-handle-plus-right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14" /><path d="M5 12h14" /></svg></div></Handle>
       <Handle type="target" position={Position.Left} id="l" className="!w-0 !h-0 !min-w-0 !min-h-0 !bg-transparent !border-0 !opacity-0 !pointer-events-none" />
       <Handle type="target" position={Position.Right} id="r" className="!w-0 !h-0 !min-w-0 !min-h-0 !bg-transparent !border-0 !opacity-0 !pointer-events-none" />
-      <div className="flex items-center justify-center h-full cursor-text overflow-hidden relative z-10" style={{ padding: `${nodeWidth * 0.15}px` }} onDoubleClick={startEditing}>
+      <div className="workflow-node__text flex items-center justify-center cursor-text overflow-hidden relative z-10" style={{ padding: `${textPadding}px` }} onDoubleClick={startEditing}>
         {editing ? (
           <div
             ref={editableRef}
@@ -209,17 +209,24 @@ function NodeEditorImpl(props: NodeEditorProps) {
             suppressContentEditableWarning
             onBlur={commitEdit}
             onKeyDown={handleKeyDown}
-            className="w-full h-full overflow-y-auto outline-none text-left"
-            style={{ fontSize: `${nodeWidth * 0.07}px`, lineHeight: '1.6', color: 'hsl(var(--foreground))' }}
-          >
-            {renderMarkdown(content, nodeWidth * 0.07)}
-          </div>
+            // nodrag / nowheel：编辑态下拖选文字不能拖走节点，滚轮要滚正文而不是缩放画布。
+            // React Flow 的拖拽 filter 用 hasSelector 从 target 往上找 .nodrag，
+            // 所以挂在可编辑元素自己身上就够了。
+            className="nodrag nowheel w-full h-full overflow-y-auto outline-none text-left"
+            style={{ fontSize: `${fontSize}px`, lineHeight: '1.6', color: 'hsl(var(--foreground))' }}
+            dangerouslySetInnerHTML={{ __html: editHtml }}
+          />
         ) : pending ? (
           <TextSkeleton nodeWidth={nodeWidth} />
         ) : content.trim() ? (
-          <div className="pointer-events-none overflow-hidden" style={{ fontSize: `${nodeWidth * 0.07}px`, color: 'hsl(var(--foreground))', width: '100%', maxHeight: '100%' }}>{renderMarkdown(content, nodeWidth * 0.07)}</div>
+          <div
+            className={`pointer-events-none overflow-hidden text-left ${isLongText ? 'self-start' : ''}`}
+            data-text-source={textSource}
+            style={{ fontSize: `${fontSize}px`, color: 'hsl(var(--foreground))', width: '100%', maxHeight: '100%' }}
+            dangerouslySetInnerHTML={{ __html: contentHtml }}
+          />
         ) : (
-          <p className="pointer-events-none" style={{ fontSize: `${nodeWidth * 0.07}px`, lineHeight: '1.5', color: 'hsl(var(--muted-foreground) / 0.5)', fontStyle: 'italic' }}>空</p>
+          <p className="pointer-events-none" style={{ fontSize: `${nodeWidth * BASE_FONT_RATIO}px`, lineHeight: '1.5', color: 'hsl(var(--muted-foreground) / 0.5)', fontStyle: 'italic' }}>空</p>
         )}
       </div>
     </div>

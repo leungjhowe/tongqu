@@ -1,389 +1,123 @@
-import { useEffect, useMemo, useState } from 'react';
-import { uiAssetStore as assetDb, type UIAsset } from '@tongqu/asset-core';
-import {
-  Search,
-  Upload,
-  LayoutGrid,
-  List,
-  Image as ImageIcon,
-  Film,
-  FileText,
-  Database,
-  Package,
-} from 'lucide-react';
-import { cn } from '@/lib/utils';
-import AssetCard from '@/components/assets/AssetCard';
-import UploadModal from '@/components/assets/UploadModal';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { uiAssetStore as assetDb } from '@tongqu/asset-core';
+import { Search, Upload, LayoutGrid, List, Package, HardDrive, X, ArrowUpDown, Trash2, ExternalLink, AlertCircle, RefreshCw } from 'lucide-react';
+import AssetCard, { ASSET_ICONS, ASSET_LABELS, formatAssetDate, formatAssetSize } from '@/components/assets/AssetCard';
+import UploadModal, { type UploadedAsset } from '@/components/assets/UploadModal';
 import type { Asset, AssetType } from '@/types/asset';
+import '@/styles/resources.scss';
 
-type ViewMode = 'grid' | 'list';
 type FilterType = 'all' | AssetType;
-
-const FILTERS: { key: FilterType; label: string; icon?: typeof ImageIcon }[] = [
-  { key: 'all', label: '全部' },
-  { key: 'image', label: '图片', icon: ImageIcon },
-  { key: 'video', label: '视频', icon: Film },
-  { key: 'document', label: '文档', icon: FileText },
-  { key: 'dataset', label: '数据集', icon: Database },
+const FILTERS: { key: FilterType; label: string }[] = [
+  { key: 'all', label: '全部' }, { key: 'image', label: '图片' }, { key: 'video', label: '视频' },
+  { key: 'document', label: '文档' }, { key: 'dataset', label: '数据集' },
 ];
-
-const PLACEHOLDER_IMAGES = [
-  'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=400&h=250&fit=crop',
-  'https://images.unsplash.com/photo-1494515843206-f3117d3f51b7?w=400&h=250&fit=crop',
-  'https://images.unsplash.com/photo-1518709268805-4e9042af2176?w=400&h=250&fit=crop',
-  'https://images.unsplash.com/photo-1486325212027-8081e485255e?w=400&h=250&fit=crop',
-  'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=400&h=250&fit=crop',
-  'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=400&h=250&fit=crop',
-];
-
-const MOCK_ASSETS: Asset[] = [
-  {
-    id: 'asset-1',
-    name: '深圳北站周边路网.png',
-    type: 'image',
-    size: 1_842_000,
-    thumbnailUrl: PLACEHOLDER_IMAGES[0],
-    url: PLACEHOLDER_IMAGES[0],
-    createdAt: new Date(Date.now() - 1000 * 60 * 32),
-    tags: ['路网', '深圳'],
-  },
-  {
-    id: 'asset-2',
-    name: '晚高峰车流.mp4',
-    type: 'video',
-    size: 48_200_000,
-    thumbnailUrl: PLACEHOLDER_IMAGES[1],
-    url: '',
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 5),
-    tags: ['车流', '视频'],
-  },
-  {
-    id: 'asset-3',
-    name: '2024 年交通量统计.xlsx',
-    type: 'dataset',
-    size: 856_000,
-    url: '',
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 2),
-    tags: ['交通量', '统计'],
-  },
-  {
-    id: 'asset-4',
-    name: '项目可行性报告.pdf',
-    type: 'document',
-    size: 3_240_000,
-    url: '',
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 7),
-    tags: ['报告', '可行性'],
-  },
-  {
-    id: 'asset-5',
-    name: '东莞大道断面.jpg',
-    type: 'image',
-    size: 2_180_000,
-    thumbnailUrl: PLACEHOLDER_IMAGES[2],
-    url: PLACEHOLDER_IMAGES[2],
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 48),
-    tags: ['断面', '东莞'],
-  },
-  {
-    id: 'asset-6',
-    name: '信号配时方案.png',
-    type: 'image',
-    size: 920_000,
-    thumbnailUrl: PLACEHOLDER_IMAGES[3],
-    url: PLACEHOLDER_IMAGES[3],
-    createdAt: new Date(Date.now() - 1000 * 60 * 90),
-    tags: ['信号', '配时'],
-  },
-  {
-    id: 'asset-7',
-    name: '交叉口渠化设计.dwg',
-    type: 'document',
-    size: 5_600_000,
-    url: '',
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 14),
-    tags: ['渠化', '交叉口'],
-  },
-  {
-    id: 'asset-8',
-    name: '公交刷卡数据.parquet',
-    type: 'dataset',
-    size: 128_400_000,
-    url: '',
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 30),
-    tags: ['公交', '刷卡'],
-  },
-];
-
-/** 首次访问：把 MOCK_ASSETS 写入 IndexedDB 并返回。 */
-async function seedDefaultAssets(): Promise<UIAsset[]> {
-  const out: UIAsset[] = [];
-  for (const m of MOCK_ASSETS) {
-    try {
-      const a = await assetDb.put({
-        name: m.name,
-        type: m.type,
-        size: m.size,
-        url: m.url,
-        thumbnailUrl: m.thumbnailUrl,
-        createdAt: m.createdAt,
-        tags: m.tags,
-      });
-      out.push(a);
-    } catch (e) {
-      console.warn('[seed] 写入失败：', e);
-    }
-  }
-  return out;
-}
 
 export default function AssetsPage() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterType>('all');
-  const [view, setView] = useState<ViewMode>('grid');
+  const [view, setView] = useState<'grid' | 'list'>('list');
+  const [sort, setSort] = useState('newest');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  /** 从 IndexedDB 加载资产；如果库里空，返回空数组。首次访问会通过 SEED_DEFAULT 钩子恢复示例。 */
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const list = await assetDb.listAll();
-      if (list.length === 0) {
-        // 首次进入：seed 几个示例资产让用户看到效果
-        const seeded = await seedDefaultAssets();
-        setAssets(seeded);
-      } else {
-        setAssets(list);
-      }
+      setAssets(await assetDb.listAll());
     } catch (e) {
       console.warn('[AssetsPage] 加载失败：', e);
-      setAssets([]);
-    }
-  };
-
-  useEffect(() => {
-    void refresh();
+      setError('无法读取本地资产。请重试，并检查本地存储是否可用。');
+    } finally { setLoading(false); }
   }, []);
 
+  useEffect(() => { void refresh(); }, [refresh]);
+
   const filtered = useMemo(() => {
-    let list = assets;
-    if (filter !== 'all') list = list.filter((a) => a.type === filter);
-    if (query.trim()) {
-      const q = query.toLowerCase();
-      list = list.filter(
-        (a) =>
-          a.name.toLowerCase().includes(q) ||
-          a.tags.some((t) => t.toLowerCase().includes(q)),
-      );
-    }
-    return list;
-  }, [assets, filter, query]);
-
-  const handleDelete = async (id: string) => {
-    try {
-      await assetDb.remove(id);
-    } catch (e) {
-      console.warn('[AssetsPage] 删除失败：', e);
-    }
-    setAssets((prev) => prev.filter((a) => a.id !== id));
-    if (selectedId === id) setSelectedId(null);
-  };
-
-  const handleUploaded = async (uploaded: { name: string; size: number; type: AssetType; thumbnailUrl?: string }[]) => {
-    const newAssets: Asset[] = [];
-    for (const u of uploaded) {
-      try {
-        const a = await assetDb.put({
-          name: u.name,
-          type: u.type,
-          size: u.size,
-          url: u.thumbnailUrl ?? '',
-          thumbnailUrl: u.thumbnailUrl,
-          createdAt: new Date(),
-          tags: [],
-        });
-        newAssets.push(a);
-      } catch (e) {
-        console.warn('[AssetsPage] 上传失败：', e);
-      }
-    }
-    setAssets((prev) => [...newAssets, ...prev]);
-  };
+    const q = query.trim().toLowerCase();
+    return assets.filter(a => (filter === 'all' || a.type === filter) && (!q || a.name.toLowerCase().includes(q) || a.tags.some(t => t.toLowerCase().includes(q))))
+      .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name, 'zh-CN') : sort === 'size' ? b.size - a.size : +new Date(b.createdAt) - +new Date(a.createdAt));
+  }, [assets, filter, query, sort]);
 
   const counts = useMemo(() => {
-    const m: Record<FilterType, number> = { all: assets.length, image: 0, video: 0, document: 0, dataset: 0 };
-    for (const a of assets) m[a.type]++;
-    return m;
+    const result: Record<FilterType, number> = { all: assets.length, image: 0, video: 0, document: 0, dataset: 0 };
+    for (const asset of assets) if (asset.type in result) result[asset.type]++;
+    return result;
   }, [assets]);
+  const selected = assets.find(a => a.id === selectedId);
+  const hasFilters = !!query.trim() || filter !== 'all';
+  const clearFilters = () => { setQuery(''); setFilter('all'); };
+
+  const handleDelete = async (id: string) => {
+    if (deletingId) return;
+    setDeletingId(id);
+    setError(null);
+    try {
+      await assetDb.remove(id);
+      setAssets(prev => prev.filter(a => a.id !== id));
+      if (selectedId === id) setSelectedId(null);
+    } catch (e) {
+      console.warn('[AssetsPage] 删除失败：', e);
+      setError('删除失败，资产仍保留在本地。请重试。');
+    } finally { setDeletingId(null); }
+  };
+
+  const handleUploaded = async (uploaded: UploadedAsset[]) => {
+    for (const file of uploaded) {
+      const asset = await assetDb.put({ name: file.name, type: file.type, size: file.size, url: file.url, thumbnailUrl: file.thumbnailUrl, createdAt: new Date(), tags: [] });
+      setAssets(prev => [asset, ...prev]);
+    }
+  };
 
   return (
-    <main className="relative z-10 flex-1 min-h-0 flex flex-col px-6 py-5 overflow-hidden">
-      {/* header */}
-      <div className="flex items-center justify-between gap-4 mb-4 shrink-0">
-        <div className="flex items-center gap-2">
-          <Package className="w-5 h-5 text-primary" />
-          <h1 className="text-h1 text-foreground">资产</h1>
-          <span className="ml-1 text-micro text-muted-foreground/60">{assets.length} 项</span>
-        </div>
-        <div className="flex items-center gap-2">
-          {/* search */}
-          <div className="relative w-64">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/60" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索资产..."
-              className="w-full h-9 pl-9 pr-3 rounded-md bg-secondary/40 border border-border/60 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:border-primary transition-colors"
-            />
-          </div>
+    <main className="ui-page resource-page">
+      <div className="ui-page__inner">
+        <header className="resource-page-header">
+          <div className="resource-page-header__copy"><h1>资产</h1><p className="resource-page-header__description">管理工作流使用的本地文件</p></div>
+          <button type="button" className="ui-button ui-button--primary" onClick={() => setUploadOpen(true)}><Upload size={16} aria-hidden />上传资产</button>
+        </header>
 
-          {/* view toggle */}
-          <div className="flex items-center border border-border rounded-md overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setView('grid')}
-              className={cn(
-                'w-9 h-9 flex items-center justify-center transition-colors',
-                view === 'grid' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-secondary',
-              )}
-              title="网格视图"
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setView('list')}
-              className={cn(
-                'w-9 h-9 flex items-center justify-center transition-colors',
-                view === 'list' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-secondary',
-              )}
-              title="列表视图"
-            >
-              <List className="w-4 h-4" />
-            </button>
+        <section className="resource-browser" aria-label="资产浏览器" aria-busy={loading}>
+          <div className="resource-browser__topline">
+            <div className="resource-tabs" role="group" aria-label="按资产类型筛选">
+              {FILTERS.map(f => <button key={f.key} type="button" aria-pressed={filter === f.key} className={filter === f.key ? 'is-active' : ''} onClick={() => setFilter(f.key)}>{f.label}<span>{loading ? '—' : counts[f.key]}</span></button>)}
+            </div>
+            <span className="resource-local"><HardDrive size={14} aria-hidden />保存在此设备</span>
           </div>
-
-          {/* upload */}
-          <button
-            type="button"
-            onClick={() => setUploadOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 h-9 rounded-md text-button bg-primary text-primary-foreground hover:bg-primary-hover transition-colors"
-          >
-            <Upload className="w-4 h-4" />
-            <span>上传</span>
-          </button>
-        </div>
-      </div>
-
-      {/* filter tabs */}
-      <div className="flex items-center gap-1 mb-4 shrink-0">
-        {FILTERS.map((f) => {
-          const Icon = f.icon;
-          return (
-            <button
-              key={f.key}
-              type="button"
-              onClick={() => setFilter(f.key)}
-              className={cn(
-                'inline-flex items-center gap-1.5 px-3 h-8 rounded-md text-caption-medium transition-colors',
-                filter === f.key
-                  ? 'bg-primary/15 text-primary border border-primary/30'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-secondary border border-transparent',
-              )}
-            >
-              {Icon && <Icon className="w-3.5 h-3.5" />}
-              <span>{f.label}</span>
-              <span className="text-micro text-muted-foreground/50">{counts[f.key]}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* main content */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        {filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-muted-foreground/60 gap-3">
-            <Package className="w-12 h-12" strokeWidth={1.2} />
-            <p className="text-body">
-              {query.trim() ? '无匹配的资产' : '暂无资产，开始上传吧'}
-            </p>
-            <button
-              type="button"
-              onClick={() => setUploadOpen(true)}
-              className="mt-1 inline-flex items-center gap-1.5 px-4 h-9 rounded-md text-button bg-primary text-primary-foreground hover:bg-primary-hover transition-colors"
-            >
-              <Upload className="w-4 h-4" />
-              <span>上传资产</span>
-            </button>
-          </div>
-        ) : view === 'grid' ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 pb-4">
-            {filtered.map((a) => (
-              <AssetCard
-                key={a.id}
-                asset={a}
-                selected={selectedId === a.id}
-                onSelect={setSelectedId}
-                onDelete={handleDelete}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-1.5 pb-4">
-            {filtered.map((a) => (
-              <div
-                key={a.id}
-                onClick={() => setSelectedId(a.id)}
-                className={cn(
-                  'flex items-center gap-3 px-3 py-2 rounded-md border cursor-pointer transition-colors',
-                  selectedId === a.id
-                    ? 'border-primary bg-primary/10'
-                    : 'border-border hover:border-ring hover:bg-secondary/30',
-                )}
-              >
-                {/* mini thumb */}
-                <div className="w-12 h-8 rounded bg-secondary flex items-center justify-center overflow-hidden shrink-0">
-                  {a.thumbnailUrl ? (
-                    <img src={a.thumbnailUrl} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <FileText className="w-4 h-4 text-muted-foreground/60" />
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-caption-medium text-foreground truncate">{a.name}</p>
-                  <p className="text-micro text-muted-foreground/60">
-                    {a.type === 'image' ? '图片' : a.type === 'video' ? '视频' : a.type === 'document' ? '文档' : '数据集'}
-                    {' · '}
-                    {(a.size / 1024).toFixed(0)} KB
-                    {' · '}
-                    {a.createdAt.toLocaleDateString('zh-CN')}
-                  </p>
-                </div>
-                {selectedId === a.id && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDelete(a.id);
-                    }}
-                    className="w-7 h-7 rounded flex items-center justify-center text-muted-foreground/60 hover:text-destructive hover:bg-secondary"
-                  >
-                    <span className="text-xs">删除</span>
-                  </button>
-                )}
+          <div className="resource-browser__tools">
+            <label className="resource-search"><Search size={16} aria-hidden /><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索名称或标签…" aria-label="搜索资产名称或标签" /></label>
+            <div className="resource-browser__view-tools">
+              <label className="resource-sort"><ArrowUpDown size={14} aria-hidden /><span className="resource-sr-only">资产排序</span><select value={sort} onChange={e => setSort(e.target.value)} aria-label="资产排序"><option value="newest">最近添加</option><option value="name">名称顺序</option><option value="size">文件从大到小</option></select></label>
+              <div className="resource-view-switch" role="group" aria-label="资产视图">
+                <button type="button" aria-label="网格视图" title="网格视图" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={16} aria-hidden /></button>
+                <button type="button" aria-label="列表视图" title="列表视图" aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={16} aria-hidden /></button>
               </div>
-            ))}
+            </div>
           </div>
-        )}
-      </div>
 
-      <UploadModal
-        open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        onUploaded={handleUploaded}
-      />
+          {error && <div className="resource-notice resource-notice--error" role="alert"><AlertCircle size={16} aria-hidden /><span>{error}</span><button type="button" className="ui-button ui-button--ghost ui-button--sm" onClick={() => void refresh()}><RefreshCw size={14} aria-hidden />重新加载</button></div>}
+
+          <div className="resource-browser__result-line"><span>{hasFilters ? '筛选结果' : '全部资产'} <b>{loading ? '—' : filtered.length}</b></span></div>
+          {loading ? (
+            <div className="resource-grid resource-loading" role="status" aria-label="正在读取资产"><span className="resource-sr-only">正在读取本地资产…</span>{Array.from({ length: 6 }, (_, i) => <div className="resource-skeleton" key={i}><div /><span /><span /></div>)}</div>
+          ) : filtered.length === 0 ? (
+            <div className="resource-empty ui-empty"><div className="resource-empty__icon">{hasFilters ? <Search size={28} strokeWidth={1.4} aria-hidden /> : <Package size={30} strokeWidth={1.4} aria-hidden />}</div><h2>{hasFilters ? '没有找到匹配的资产' : error ? '资产暂时无法显示' : '为下一次分析准备素材'}</h2><p>{hasFilters ? '试试其他名称或标签，或清除类型筛选。' : error ? '本地文件未被修改，重新加载后可继续工作。' : '上传交通调查表、路网数据、现场影像或项目文档。文件仅保存在此设备。'}</p><button type="button" className="ui-button ui-button--secondary" onClick={hasFilters ? clearFilters : error ? () => void refresh() : () => setUploadOpen(true)}>{hasFilters ? <X size={16} aria-hidden /> : error ? <RefreshCw size={16} aria-hidden /> : <Upload size={16} aria-hidden />}{hasFilters ? '清除筛选' : error ? '重试加载' : '上传第一个资产'}</button></div>
+          ) : view === 'grid' ? (
+            <div className="resource-grid">{filtered.map(asset => <AssetCard key={asset.id} asset={asset} selected={selectedId === asset.id} onSelect={setSelectedId} onDelete={id => void handleDelete(id)} />)}</div>
+          ) : (
+            <div className="resource-table-wrap"><table className="resource-table"><thead><tr><th scope="col">资产名称</th><th scope="col">类型</th><th scope="col">文件大小</th><th scope="col">添加日期</th><th scope="col"><span className="resource-sr-only">操作</span></th></tr></thead><tbody>{filtered.map(asset => {
+              const Icon = ASSET_ICONS[asset.type] ?? Package;
+              return <tr key={asset.id} className={selectedId === asset.id ? 'is-selected' : ''}><td><button type="button" className="resource-table__name" onClick={() => setSelectedId(asset.id)} aria-pressed={selectedId === asset.id}><span className="resource-table__icon"><Icon size={18} aria-hidden /></span><span title={asset.name}>{asset.name}</span></button></td><td>{ASSET_LABELS[asset.type] ?? '文档'}</td><td>{formatAssetSize(asset.size)}</td><td>{formatAssetDate(asset.createdAt)}</td><td><button type="button" className="ui-icon-button resource-danger" disabled={deletingId === asset.id} onClick={() => void handleDelete(asset.id)} aria-label={`删除资产：${asset.name}`} title="删除资产"><Trash2 size={15} aria-hidden /></button></td></tr>;
+            })}</tbody></table></div>
+          )}
+          <footer className="resource-browser__footer"><span aria-live="polite">{loading ? '读取本地资产…' : `显示 ${filtered.length} / ${assets.length} 项资产`}</span>{selected ? <div className="resource-selection"><span title={selected.name}>已选择：{selected.name}</span>{selected.url && !selected.url.startsWith('blob:') && <a className="ui-button ui-button--ghost ui-button--sm" href={selected.url} download={selected.name}><ExternalLink size={14} aria-hidden />下载原文件</a>}<button type="button" className="ui-icon-button" onClick={() => setSelectedId(null)} aria-label="取消选择"><X size={14} aria-hidden /></button></div> : <span>支持批量上传 · 点击资产查看选择</span>}</footer>
+        </section>
+      </div>
+      <UploadModal open={uploadOpen} onClose={() => setUploadOpen(false)} onUploaded={handleUploaded} />
     </main>
   );
 }

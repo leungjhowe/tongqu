@@ -48,6 +48,22 @@ const TYPE_LABEL_EN: Record<string, string> = {
   '3d-viewer': '3D Viewer',
 };
 
+const RESULT_NODE_TYPES = new Set(['report', 'statistics', 'aggregate', 'predict', 'spatial', 'spatial-ai', 'chart', 'table', 'map', 'output', 'text-gen']);
+
+function stringifyOutput(value: unknown, maxLength = 7000): string {
+  if (typeof value === 'string') return value.slice(0, maxLength);
+  try {
+    const text = JSON.stringify(value, null, 2) ?? String(value);
+    return text.length > maxLength ? `${text.slice(0, maxLength)}\n…（内容已截断）` : text;
+  } catch {
+    return String(value).slice(0, maxLength);
+  }
+}
+
+function outputLines(value: unknown, maxLines = 22): string[] {
+  return stringifyOutput(value).split(/\r?\n/).slice(0, maxLines);
+}
+
 /** 缩略图 dataURL 拆 base64 部分（pptxgenjs 需要）。 */
 function dataUrlToBase64(dataUrl: string): string {
   const commaIdx = dataUrl.indexOf(',');
@@ -56,15 +72,15 @@ function dataUrlToBase64(dataUrl: string): string {
 
 /** 把 graph 渲染成 PPTX 文件。 */
 export async function exportWorkflowPpt(opts: ExportOptions): Promise<ExportResult> {
-  const { graph, fileName, pngDataUrl } = opts;
+  const { graph, fileName, pngDataUrl, nodeOutputs = {}, title } = opts;
   const safeName = sanitizeFileName(fileName || graph.name || 'workflow');
   const fullName = `${safeName}_${timestampForFile()}.pptx`;
 
   try {
     const pres = new PptxGenJS();
     pres.layout = 'LAYOUT_WIDE'; // 13.33 x 7.5 inches
-    pres.title = graph.name || 'Workflow';
-    pres.subject = 'Tongqu Workflow Export';
+    pres.title = title || graph.name || '交通分析成果';
+    pres.subject = '交通规划工作流分析成果';
     pres.author = 'Tongqu';
 
     const TITLE_OPTS = { x: 0.5, y: 0.5, w: 12.33, h: 1.0, fontSize: 36, bold: true, color: '1F2937' };
@@ -74,18 +90,18 @@ export async function exportWorkflowPpt(opts: ExportOptions): Promise<ExportResu
     // ---- 1. 标题页 ----
     const cover = pres.addSlide();
     cover.background = { color: 'F9FAFB' };
-    cover.addText(graph.name || 'Untitled Workflow', TITLE_OPTS);
+    cover.addText(title || graph.name || '交通分析成果', TITLE_OPTS);
     cover.addText(
       `Generated: ${new Date().toLocaleString()}  |  Nodes: ${graph.nodes.length}  |  Edges: ${graph.edges.length}`,
       SUB_OPTS,
     );
     cover.addText(
       [
-        { text: 'Tongqu Workflow Report\n\n', options: { fontSize: 20, bold: true, color: '111827' } },
-        { text: `This presentation summarizes the workflow structure.\n`, options: { fontSize: 14, color: '4B5563' } },
-        { text: `Total nodes: ${graph.nodes.length}\n`, options: { fontSize: 14, color: '4B5563' } },
-        { text: `Total edges: ${graph.edges.length}\n`, options: { fontSize: 14, color: '4B5563' } },
-        { text: `Total parameters: ${graph.nodes.reduce((s, n) => s + Object.keys(n.params ?? {}).length, 0)}\n`, options: { fontSize: 14, color: '4B5563' } },
+        { text: '交通规划分析成果汇报\n\n', options: { fontSize: 20, bold: true, color: '111827' } },
+        { text: `工作流：${graph.name || '未命名工作流'}\n`, options: { fontSize: 14, color: '4B5563' } },
+        { text: `分析步骤：${graph.nodes.filter((n) => !n.type.startsWith('export-')).length}\n`, options: { fontSize: 14, color: '4B5563' } },
+        { text: `已生成结果：${graph.nodes.filter((n) => nodeOutputs[n.id] !== undefined && nodeOutputs[n.id] !== null).length} 个节点\n`, options: { fontSize: 14, color: '4B5563' } },
+        { text: `生成时间：${new Date().toLocaleString()}\n`, options: { fontSize: 14, color: '4B5563' } },
       ],
       BODY_OPTS,
     );
@@ -110,7 +126,33 @@ export async function exportWorkflowPpt(opts: ExportOptions): Promise<ExportResu
       }
     }
 
-    // ---- 3. 节点详情页（每节点一页） ----
+    // ---- 3. 规划分析成果 ----
+    const resultNodes = graph.nodes.filter((node) =>
+      RESULT_NODE_TYPES.has(node.type) && nodeOutputs[node.id] !== undefined && nodeOutputs[node.id] !== null,
+    );
+    for (const node of resultNodes) {
+      const output = nodeOutputs[node.id];
+      const slide = pres.addSlide();
+      slide.background = { color: 'FFFFFF' };
+      slide.addText(node.title || node.type, TITLE_OPTS);
+      const lines = outputLines(output);
+      slide.addText(lines.join('\n'), {
+        x: 0.65,
+        y: 1.75,
+        w: 12.0,
+        h: 5.2,
+        fontFace: 'Aptos',
+        fontSize: 15,
+        color: '374151',
+        breakLine: false,
+        valign: 'top',
+        paraSpaceAfter: 8,
+        bullet: false,
+        fit: 'shrink',
+      });
+    }
+
+    // ---- 4. 工作流方法与节点说明 ----
     graph.nodes.forEach((n, idx) => {
       const slide = pres.addSlide();
       slide.background = { color: 'FFFFFF' };
@@ -128,8 +170,8 @@ export async function exportWorkflowPpt(opts: ExportOptions): Promise<ExportResu
             options: { fontSize: 14 },
           },
           { text: '\nParameters:', options: { bold: true, fontSize: 16, color: '1F2937' } },
-          ...Object.entries(n.params ?? {}).map(([k, v]) => ({
-            text: `\n  ${k}: ${JSON.stringify(v).slice(0, 80)}`,
+          ...Object.entries(n.params ?? {}).filter(([key]) => !['content', 'data', 'rows', 'file', 'geojson'].includes(key)).map(([k, v]) => ({
+            text: `\n  ${k}: ${stringifyOutput(v, 80)}`,
             options: { fontSize: 12, color: '4B5563', fontFace: 'Courier New' as const },
           })),
         ],
@@ -137,7 +179,7 @@ export async function exportWorkflowPpt(opts: ExportOptions): Promise<ExportResu
       );
     });
 
-    // ---- 4. 边连接页 ----
+    // ---- 5. 边连接页 ----
     const edgeSlide = pres.addSlide();
     edgeSlide.background = { color: 'FFFFFF' };
     edgeSlide.addText('Edge Connections', TITLE_OPTS);

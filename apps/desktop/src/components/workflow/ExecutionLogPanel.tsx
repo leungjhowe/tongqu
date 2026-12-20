@@ -1,52 +1,72 @@
-import type { ExecutionResult } from '@tongqu/workflow-core';
+import { useState } from 'react';
+import type { ExecutionResult, WorkflowGraph } from '@tongqu/workflow-core';
+import { AlertCircle, AlertTriangle, Check, ChevronDown, ChevronUp, Info, ListChecks, X, Crosshair } from 'lucide-react';
 
 interface ExecutionLogPanelProps {
   result: ExecutionResult;
+  graph?: WorkflowGraph;
+  onSelectNode?: (nodeId: string) => void;
   onClose: () => void;
 }
 
-/**
- * 执行日志面板 — 右下角浮层
- *
- * 显示 executionResult.logs，按 level 着色（error 红 / warn 黄 / info 灰）。
- * 关闭时同时清空父组件的 nodeStatuses 高亮。
- */
-export default function ExecutionLogPanel({ result, onClose }: ExecutionLogPanelProps) {
+export default function ExecutionLogPanel({ result, graph, onSelectNode, onClose }: ExecutionLogPanelProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  const errors = result.logs.filter((log) => log.level === 'error').length;
+  const warnings = result.logs.filter((log) => log.level === 'warn').length;
+  const failedNodes = new Map<string, { title: string; type: string; messages: string[] }>();
+  for (const log of result.logs) {
+    if (log.level !== 'error') continue;
+    const node = graph?.nodes.find((item) => item.id === log.nodeId);
+    const previous = failedNodes.get(log.nodeId);
+    failedNodes.set(log.nodeId, {
+      title: node?.title ?? (log.nodeId === graph?.id ? '工作流' : log.nodeId),
+      type: node?.type ?? (log.nodeId === graph?.id ? '工作流错误' : '节点错误'),
+      messages: [...(previous?.messages ?? []), log.message.replace(/^[^:]+::[^:]+ 失败:\s*/, '')],
+    });
+  }
   return (
-    <div className="absolute bottom-4 right-4 z-floating max-w-md w-80 rounded-lg border border-border bg-card/95 backdrop-blur-md shadow-elevation-2 overflow-hidden">
-      <div className="px-3 py-2 flex items-center justify-between border-b border-border">
-        <span className="text-caption font-medium text-foreground">执行日志</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-micro text-muted-foreground hover:text-foreground"
-        >
-          关闭
-        </button>
+    <aside className={`workflow-logs ${failedNodes.size ? 'workflow-logs--errors' : ''}`} aria-label={failedNodes.size ? '工作流异常' : '执行结果'} aria-live="polite">
+      <div className="workflow-logs__header">
+        <h2>{errors ? <AlertCircle size={15} className="text-destructive" aria-hidden /> : <ListChecks size={15} className="text-muted-foreground" aria-hidden />}{errors ? '工作流异常' : '执行结果'}
+          <span className={errors ? 'text-destructive font-normal' : 'text-muted-foreground font-normal'}>{errors ? `${failedNodes.size} 个失败节点` : warnings ? `${warnings} 条警告` : '运行完成'}</span>
+        </h2>
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={() => setCollapsed((value) => !value)}
+            className="ui-icon-button" aria-label={collapsed ? '展开执行日志' : '折叠执行日志'} aria-expanded={!collapsed}>
+            {collapsed ? <ChevronDown aria-hidden /> : <ChevronUp aria-hidden />}
+          </button>
+          <button type="button" onClick={onClose} className="ui-icon-button" aria-label="关闭执行日志" title="关闭执行日志"><X aria-hidden /></button>
+        </div>
       </div>
-      <div className="max-h-52 overflow-y-auto p-2 space-y-1">
-        {result.logs.length === 0 ? (
-          <div className="text-micro text-muted-foreground italic">无日志</div>
-        ) : (
-          result.logs.map((log, idx) => (
-            <div
-              key={`${log.nodeId}-${idx}`}
-              className={`text-micro px-2 py-0.5 rounded flex items-start gap-1.5 ${
-                log.level === 'error'
-                  ? 'bg-destructive/10 text-destructive'
-                  : log.level === 'warn'
-                    ? 'bg-warning/10 text-warning'
-                    : 'text-muted-foreground'
-              }`}
-            >
-              <span className="shrink-0">
-                {log.level === 'error' ? '✗' : log.level === 'warn' ? '⚠' : '·'}
+      {!collapsed && <div className="workflow-logs__body">
+        {failedNodes.size > 0 ? [...failedNodes.entries()].map(([nodeId, failure]) => (
+          <article key={nodeId} className="workflow-logs__failure">
+            <div className="workflow-logs__failure-heading">
+              <span className="workflow-logs__failure-mark"><AlertCircle size={14} aria-hidden /></span>
+              <span className="workflow-logs__failure-node">
+                <strong>{failure.title}</strong>
+                <small>{failure.type} · {nodeId}</small>
               </span>
-              <span className="break-all">{log.message}</span>
+              {graph?.nodes.some((node) => node.id === nodeId) && onSelectNode && (
+                <button type="button" className="ui-icon-button workflow-logs__focus" aria-label={`定位到节点 ${failure.title}`} title="定位节点" onClick={() => onSelectNode(nodeId)}>
+                  <Crosshair aria-hidden />
+                </button>
+              )}
             </div>
-          ))
-        )}
-      </div>
-    </div>
+            {failure.messages.map((message, index) => <p key={`${nodeId}-${index}`} className="workflow-logs__failure-message">{message}</p>)}
+          </article>
+        )) : result.logs.length === 0 ? (
+          <div className="flex items-center gap-2 px-3 py-5 text-caption text-muted-foreground"><Check size={15} aria-hidden />本次运行未产生执行日志</div>
+        ) : result.logs.map((log, index) => {
+          if (log.level === 'error') return null;
+          const Icon = log.level === 'warn' ? AlertTriangle : Info;
+          return <div key={`${log.nodeId}-${index}`}
+            className={`workflow-logs__row ${log.level === 'warn' ? 'bg-warning/5 text-warning' : 'text-muted-foreground'}`}>
+            <Icon size={14} className="mt-0.5" aria-label={log.level === 'warn' ? '警告' : '信息'} />
+            <span className="break-words min-w-0">{log.message}</span>
+          </div>;
+        })}
+      </div>}
+    </aside>
   );
 }

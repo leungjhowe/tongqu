@@ -1,14 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { WorkflowGraph } from '@tongqu/workflow-core';
 import { saveProjectGraph, saveProjectThumbnail } from '@tongqu/data-core';
 import { renderThumbnailToDataUrl } from '@tongqu/workflow-ui';
-import { serializeGraph, EMPTY_GRAPH } from '@/lib/workflowSerialize';
-
-/** 防抖保存 graph_data 间隔（毫秒）。 */
-const SAVE_DEBOUNCE_MS = 1500;
-/** 缩略图防抖间隔（毫秒） — 比 graph 更久，避免频繁 canvas 渲染。 */
-const THUMB_DEBOUNCE_MS = 2500;
+import { serializeGraph } from '@/lib/workflowSerialize';
 
 interface UseWorkflowPersistenceOptions {
   /** 当前项目 ID；为 null 时所有写入 no-op。 */
@@ -18,166 +13,133 @@ interface UseWorkflowPersistenceOptions {
 }
 
 interface UseWorkflowPersistenceReturn {
-  /** 防抖调度一次 graph_data 写入。 */
-  persistGraph: (next: WorkflowGraph) => void;
-  /** 标记某个 graph 为已保存状态（跳过后续 persistGraph 的"无变化"检测）。 */
-  markSaved: (graph: WorkflowGraph) => void;
-  /** 主动调度一次缩略图生成。 */
-  scheduleThumbnail: (next: WorkflowGraph) => void;
   /**
-   * 是否有未落库的改动 —— 标签栏据此显示圆点。
+   * 标记有未保存改动 —— **只置脏，不序列化、不落库、不调度任何定时器**。
    *
-   * 「脏」= graph 当前序列化结果与最近一次落库的内容不同。
-   * 防抖窗口内的改动也算脏（此时还没写进数据库）。
+   * 这是性能关键：pan / 拖拽路径上每次 graph 变更都调它，必须是 O(1) 的
+   * 纯布尔 state 更新，零全图 `JSON.stringify`。
    */
+  markDirty: () => void;
+  /**
+   * 显式保存：序列化**一次** + 落库 graph + 生成并落库缩略图，成功后清脏。
+   *
+   * @returns 是否保存成功（失败时保持脏，标签栏圆点继续提示用户）
+   */
+  save: () => Promise<boolean>;
+  /** 标记当前内容为已保存（初始加载 / 模板注入用）。 */
+  markSaved: () => void;
+  /** 是否有未落库的改动 —— 标签栏据此显示圆点。 */
   isDirty: boolean;
 }
 
 /**
- * 工作流持久化：graph_data + 缩略图防抖写入。
+ * 工作流持久化 —— **ComfyUI 式「未保存」模型**。
  *
  * 设计：
- * - `persistGraph` / `scheduleThumbnail` 是防抖写入入口
- * - `lastSavedRef` / `lastThumbRef` 防止无变化时重复写入
- * - 卸载时 flush 待保存的 graph（关闭页面前最后时刻的修改不丢）
- * - `markSaved` 用于初始加载 / 模板注入时立刻标记，避免被误判为"有变化"再存一次
+ * - 改动只留内存：`markDirty()` 只翻一个布尔 state，**不做任何序列化**、
+ *   不落库、不调度定时器。旧实现每次改动都跑一遍全图 `JSON.stringify`
+ *   （节点带图片 base64 / GeoJSON 时是数百 KB），这是 pan 卡顿的根因之一。
+ * - **显式保存才落库**：`save()` 里做整个保存流程中唯一的一次全图序列化，
+ *   随后一并写 graph_data 与缩略图，成功后清脏。
+ * - **卸载不落库**：纯 ComfyUI 语义下没有隐式保存 —— 关闭标签 / 关闭窗口
+ *   的路径由 `WorkspaceCloseGuard` 的确认框接管（保存 / 不保存 / 取消）。
  *
- * 注意：本 hook 不直接管理 graph state。调用方拿到 `persistGraph` 后，
- * 把它接到自己的 `updateGraph` callback 里（典型用法见 WorkspaceProject）。
+ * 注意：本 hook 不直接管理 graph state。调用方把它接进自己的 `updateGraph`
+ * callback 里（典型用法见 WorkspaceProject）。
  */
 export function useWorkflowPersistence({
   projectId,
   graphRef,
 }: UseWorkflowPersistenceOptions): UseWorkflowPersistenceReturn {
-  const lastSavedRef = useRef<string>(serializeGraph(EMPTY_GRAPH));
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const thumbTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastThumbRef = useRef<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+  /** 每次 markDirty 自增 —— save() 用它判断「保存期间是否又有新改动」。 */
+  const changeSeqRef = useRef(0);
+  /** 最近一次落库的缩略图 data URL —— 相同则跳过重复写入。 */
+  const lastThumbRef = useRef<string | null>(null);
+  /** 进行中的保存（用于防重入）。 */
+  const inFlightRef = useRef<{ seq: number; promise: Promise<boolean> } | null>(
+    null,
+  );
 
-  /** 标记 graph 已被持久化（用于初始化 / 模板注入）。 */
-  const markSaved = useCallback((graph: WorkflowGraph) => {
-    lastSavedRef.current = serializeGraph(graph);
+  const markDirty = useCallback(() => {
+    changeSeqRef.current += 1;
+    setIsDirty(true);
+  }, []);
+
+  const markSaved = useCallback(() => {
     setIsDirty(false);
   }, []);
 
-  /** 防抖生成并保存缩略图。 */
-  const scheduleThumbnail = useCallback(
-    (next: WorkflowGraph) => {
-      if (!projectId) return;
-      if (thumbTimerRef.current) clearTimeout(thumbTimerRef.current);
-      thumbTimerRef.current = setTimeout(
-        runThumbnailSave,
-        THUMB_DEBOUNCE_MS,
-        projectId,
-        next,
-        lastThumbRef,
-        thumbTimerRef,
-      );
-    },
-    [projectId],
-  );
+  const save = useCallback(async (): Promise<boolean> => {
+    if (!projectId) return false;
+    const inflight = inFlightRef.current;
+    // 防重入：同一批改动已在保存中 → 复用同一个 promise，避免并发重复落库
+    if (inflight && inflight.seq === changeSeqRef.current) return inflight.promise;
 
-  /** 防抖保存 graph_data 到数据库。 */
-  const persistGraph = useCallback(
-    (next: WorkflowGraph) => {
-      if (!projectId) return;
-      const serialized = serializeGraph(next);
-      if (serialized === lastSavedRef.current) return; // 无变化
-
-      // 有改动 → 立刻置脏（不等防抖落地），标签栏圆点即时反馈
-      setIsDirty(true);
-
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(
-        runGraphSave,
-        SAVE_DEBOUNCE_MS,
-        projectId,
-        graphRef,
-        lastSavedRef,
-        saveTimerRef,
-        setIsDirty,
-      );
-
-      scheduleThumbnail(next);
-    },
-    [projectId, graphRef, scheduleThumbnail],
-  );
-
-  /** 卸载前 flush 待保存数据（避免最后时刻的改动丢失）。 */
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-        flushOnUnmount(projectId, graphRef, lastSavedRef);
-      }
-      if (thumbTimerRef.current) {
-        clearTimeout(thumbTimerRef.current);
-        thumbTimerRef.current = null;
-      }
-    };
+    const seq = changeSeqRef.current;
+    const promise = runSave(
+      projectId,
+      graphRef,
+      lastThumbRef,
+      seq,
+      changeSeqRef,
+      setIsDirty,
+    );
+    inFlightRef.current = { seq, promise };
+    try {
+      return await promise;
+    } finally {
+      if (inFlightRef.current?.promise === promise) inFlightRef.current = null;
+    }
   }, [projectId, graphRef]);
 
-  return { persistGraph, markSaved, scheduleThumbnail, isDirty };
+  return { markDirty, save, markSaved, isDirty };
 }
 
 /**
- * 顶层 named callback：被 setTimeout 调用。
- * 提取到模块顶层以便 v8 provider 跟踪 FNDA（内联闭包不被跟踪）。
+ * 顶层 named async 函数：执行一次完整保存。
+ *
+ * 提取到模块顶层而不是写成 hook 内联闭包，便于单测直接断言行为，
+ * 也让 v8 provider 能跟踪到函数名。
+ *
+ * @param projectId 项目 id
+ * @param graphRef 指向最新 graph 的 ref
+ * @param lastThumbRef 最近一次落库的缩略图（用于去重）
+ * @param seq 本次保存开始时的改动序号
+ * @param changeSeqRef 当前改动序号 ref
+ * @param setIsDirty 脏标记 setter
+ * @returns 是否保存成功
  */
-function runGraphSave(
+async function runSave(
   projectId: string,
   graphRef: MutableRefObject<WorkflowGraph>,
-  lastSavedRef: MutableRefObject<string>,
-  saveTimerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>,
-  setIsDirty: (dirty: boolean) => void,
-): void {
-  saveTimerRef.current = null;
-  const latest = serializeGraph(graphRef.current);
-  if (latest === lastSavedRef.current) return;
-  lastSavedRef.current = latest;
-  // 落库成功后清脏 —— 失败时保持脏，用户还能看到圆点提示
-  void saveProjectGraph(projectId, latest)
-    .then(() => setIsDirty(false))
-    .catch((e) => {
-      console.warn('[workspace] 保存图失败:', e);
-    });
-}
-
-/**
- * 顶层 named callback：被 setTimeout 调用。
- * 提取到模块顶层以便 v8 provider 跟踪 FNDA。
- */
-function runThumbnailSave(
-  projectId: string,
-  next: WorkflowGraph,
   lastThumbRef: MutableRefObject<string | null>,
-  thumbTimerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>,
-): void {
-  thumbTimerRef.current = null;
-  const dataUrl = renderThumbnailToDataUrl(next);
-  if (!dataUrl) return;
-  if (dataUrl === lastThumbRef.current) return;
-  lastThumbRef.current = dataUrl;
-  void saveProjectThumbnail(projectId, dataUrl).catch((e) => {
-    console.warn('[workspace] 保存缩略图失败:', e);
-  });
-}
+  seq: number,
+  changeSeqRef: MutableRefObject<number>,
+  setIsDirty: (dirty: boolean) => void,
+): Promise<boolean> {
+  try {
+    // ★ 整个保存流程里唯一一次全图序列化
+    await saveProjectGraph(projectId, serializeGraph(graphRef.current));
+  } catch (e) {
+    // graph 没落库 → 保持脏，用户还能看到圆点提示并重试
+    console.warn('[workspace] 保存图失败:', e);
+    return false;
+  }
 
-/**
- * 顶层 named callback：unmount 时同步 flush。
- */
-function flushOnUnmount(
-  projectId: string | undefined,
-  graphRef: MutableRefObject<WorkflowGraph>,
-  lastSavedRef: MutableRefObject<string>,
-): void {
-  if (!projectId) return;
-  const latest = serializeGraph(graphRef.current);
-  if (latest === lastSavedRef.current) return;
-  lastSavedRef.current = latest;
-  void saveProjectGraph(projectId, latest).catch((e) => {
-    console.warn('[workspace] unmount flush 保存失败:', e);
-  });
+  try {
+    // 缩略图与 graph 一起更新（不再单独防抖调度）
+    const dataUrl = renderThumbnailToDataUrl(graphRef.current);
+    if (dataUrl && dataUrl !== lastThumbRef.current) {
+      lastThumbRef.current = dataUrl;
+      await saveProjectThumbnail(projectId, dataUrl);
+    }
+  } catch (e) {
+    // 缩略图只是列表页的预览，失败不影响「graph 已落库」这个事实
+    console.warn('[workspace] 保存缩略图失败:', e);
+  }
+
+  // 保存期间又有新改动 → 保持脏，让用户再存一次
+  if (changeSeqRef.current === seq) setIsDirty(false);
+  return true;
 }

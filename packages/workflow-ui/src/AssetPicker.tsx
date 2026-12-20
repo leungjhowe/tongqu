@@ -44,7 +44,9 @@ export default function AssetPicker({ assets, onSelect, onClose, loading }: Asse
   return (
     <div
       ref={ref}
-      className="absolute left-0 bottom-full mb-2 w-[380px] rounded-xl border border-border bg-card shadow-elevation-3 z-50 overflow-hidden"
+      className="workflow-asset-picker absolute left-0 bottom-full mb-2 border border-border bg-card shadow-elevation-3 overflow-hidden"
+      role="dialog" aria-label="选择素材"
+      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}
       onClick={(e) => e.stopPropagation()}
     >
       {/* header */}
@@ -52,8 +54,8 @@ export default function AssetPicker({ assets, onSelect, onClose, loading }: Asse
         <span className="text-caption-medium text-foreground">选择素材</span>
         <button
           type="button"
-          onClick={onClose}
-          className="w-6 h-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary"
+          onClick={onClose} aria-label="关闭素材选择器"
+          className="ui-icon-button"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -62,14 +64,15 @@ export default function AssetPicker({ assets, onSelect, onClose, loading }: Asse
       {/* search */}
       <div className="px-3 py-2 border-b border-border">
         <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/60" />
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索素材..."
+            placeholder="搜索名称或标签…"
+            aria-label="搜索素材"
             autoFocus
-            className="w-full h-8 pl-8 pr-3 rounded-md bg-secondary/40 border border-border/60 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:border-primary"
+            className="w-full h-8 pl-8 pr-3 rounded-md bg-secondary/40 border border-border/60 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary"
           />
         </div>
       </div>
@@ -77,15 +80,15 @@ export default function AssetPicker({ assets, onSelect, onClose, loading }: Asse
       {/* grid */}
       <div className="p-2 max-h-[320px] overflow-y-auto">
         {loading ? (
-          <div className="py-10 text-center text-sm text-muted-foreground/60">
-            加载中…
+          <div className="space-y-2 p-2" role="status" aria-label="正在加载素材">
+            {[0, 1, 2].map((item) => <div key={item} className="h-10 rounded-lg bg-secondary animate-pulse" aria-hidden />)}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="py-10 text-center text-sm text-muted-foreground/60">
-            {query.trim() ? '无匹配素材' : '暂无素材'}
+          <div className="py-10 text-center text-sm text-muted-foreground">
+            {query.trim() ? '没有匹配素材，试试其他名称或标签' : '暂无素材，可先在资产库导入数据'}
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="flex flex-col gap-1">
             {filtered.map((a) => {
               const Icon = TYPE_ICON[a.type];
               return (
@@ -93,17 +96,18 @@ export default function AssetPicker({ assets, onSelect, onClose, loading }: Asse
                   key={a.id}
                   type="button"
                   onClick={() => onSelect(a)}
-                  className="group relative rounded-md border border-border hover:border-primary/50 hover:bg-secondary/30 transition-colors overflow-hidden text-left"
+                  className="group flex items-center gap-3 rounded-lg p-2 hover:bg-secondary transition-colors text-left"
                 >
-                  <div className="aspect-video w-full bg-secondary/40 flex items-center justify-center overflow-hidden">
+                  <div className="h-10 w-12 shrink-0 rounded-md bg-secondary flex items-center justify-center overflow-hidden">
                     {a.thumbnailUrl ? (
                       <img src={a.thumbnailUrl} alt={a.name} className="h-full w-full object-cover" />
                     ) : (
-                      <Icon className="w-6 h-6 text-muted-foreground/60" />
+                      <Icon className="w-6 h-6 text-muted-foreground" />
                     )}
                   </div>
-                  <div className="px-1.5 py-1">
-                    <p className="text-[11px] text-foreground truncate leading-tight">{a.name}</p>
+                  <div className="flex-1 min-w-0">
+                    <p className="m-0 text-caption text-foreground truncate leading-tight">{a.name}</p>
+                    <p className="mb-0 mt-1 text-micro text-muted-foreground truncate">{a.tags.length ? a.tags.join(' · ') : a.type}</p>
                   </div>
                 </button>
               );

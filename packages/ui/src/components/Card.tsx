@@ -3,7 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../lib/utils';
 
 const cardVariants = cva(
-  'rounded-lg border border-border bg-card text-card-foreground transition-shadow duration-base',
+  'ui-panel text-card-foreground transition-colors duration-base',
   {
     variants: {
       padding: {
@@ -13,11 +13,11 @@ const cardVariants = cva(
         lg: 'p-6',
       },
       glow: {
-        true: 'shadow-glow-primary',
-        false: 'shadow-elevation-1',
+        true: 'border-primary/60',
+        false: '',
       },
       interactive: {
-        true: 'cursor-pointer hover:border-ring',
+        true: 'cursor-pointer hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring',
         false: '',
       },
     },

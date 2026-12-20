@@ -26,23 +26,17 @@ export const MapPanel = React.forwardRef<HTMLDivElement, MapPanelProps>(
       {...props}
     >
       {title && (
-        <div className="z-10 flex items-center justify-between border-b border-border bg-card/80 px-4 py-2 backdrop-blur">
+        <div className="z-10 flex items-center justify-between border-b border-border-soft bg-card px-4 py-3">
           <div className="text-h3">{title}</div>
           {overlay}
         </div>
       )}
       <div
         ref={onMapContainer}
-        className="relative flex flex-1 items-stretch justify-stretch bg-[linear-gradient(hsl(var(--border))_1px,transparent_1px),linear-gradient(90deg,hsl(var(--border))_1px,transparent_1px)] bg-[size:32px_32px]"
+        className="relative flex min-h-0 flex-1 items-stretch justify-stretch bg-background"
         data-testid="map-container"
       >
-        {/* 占位文字 — OL 挂载后会替换内部 DOM，父组件负责隐藏 */}
-        <div className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center">
-          <div className="text-center text-muted-foreground">
-            <div className="text-display-md">Map / GIS</div>
-            <div className="mt-1 text-caption">Waiting for map engine…</div>
-          </div>
-        </div>
+
       </div>
     </div>
   ),

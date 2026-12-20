@@ -18,6 +18,20 @@ tauri-build = { version = "2", features = [] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
 tauri-plugin-fs = "2"
+
+# 仅 macOS 需要：`setAllowsLinkPreview(false)` 修掉画布 pan 偶发冻结。
+# 原理见 src/lib.rs 的 disable_link_preview_at_setup；版本已在 Cargo.lock 中，
+# 不要执行 cargo update。
+[target.'cfg(target_os = "macos")'.dependencies]
+# gestureRecognizers() 来自 NSView，自检命令用它确认 recognizer 已卸载。
+objc2-app-kit = "0.3"
+objc2-web-kit = "0.3"
+# 诊断用：AnyObject::class() / object_getClass 拿运行期类名，
+# 以及 msg_send! 读取 recognizer 上未进 bindings 的私有/非导出属性
+# （state / allowedTouchTypes / allowedPressTypes / minimumPressDuration）。
+# 版本 0.6.4 已在 Cargo.lock 中，不要 cargo update。
+objc2 = "0.6"

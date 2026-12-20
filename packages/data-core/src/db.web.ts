@@ -48,6 +48,7 @@ function parseExpr(raw: string, c: { i: number }): Expr {
 type ParsedSelect = {
   store: StoreName;
   columns: string[] | '*';
+  distinct: boolean;
   wheres: Array<{ col: string; expr: Expr }>;
   orderBy: { col: string; dir: 'asc' | 'desc' } | null;
   limit: Expr | null;
@@ -58,11 +59,13 @@ const SELECT_RE = /^\s*SELECT\s+(.+?)\s+FROM\s+(\w+)(?:\s+WHERE\s+(.+?))?(?:\s+O
 function parseSelect(sql: string): ParsedSelect {
   const m = sql.match(SELECT_RE);
   if (!m) throw new Error(`不支持的 SELECT: ${sql}`);
-  const [, colsRaw, storeRaw, whereRaw, orderCol, orderDir, limitRaw] = m;
+  const [, rawCols, storeRaw, whereRaw, orderCol, orderDir, limitRaw] = m;
   if (!(STORES as readonly string[]).includes(storeRaw)) throw new Error(`未知表: ${storeRaw}`);
   const store = storeRaw as StoreName;
 
-  const columns = colsRaw.trim() === '*' ? '*' : colsRaw.split(',').map((c) => c.trim());
+  const distinct = /^DISTINCT\s+/i.test(rawCols.trim());
+  const colsRaw = rawCols.trim().replace(/^DISTINCT\s+/i, '');
+  const columns = colsRaw === '*' ? '*' : colsRaw.split(',').map((c) => c.trim());
   const counter = { i: 0 };
   const wheres: ParsedSelect['wheres'] = [];
   if (whereRaw) {
@@ -74,7 +77,7 @@ function parseSelect(sql: string): ParsedSelect {
   }
   const orderBy = orderCol ? { col: orderCol, dir: orderDir?.toUpperCase() === 'DESC' ? 'desc' as const : 'asc' as const } : null;
   const limit = limitRaw ? parseExpr(limitRaw, counter) : null;
-  return { store, columns, wheres, orderBy, limit };
+  return { store, columns, distinct, wheres, orderBy, limit };
 }
 
 type ParsedInsert = { store: StoreName; columns: string[]; values: Expr[] };
@@ -139,7 +142,15 @@ function evalExpr(expr: Expr, params: unknown[]): unknown {
 }
 
 function rowMatches(row: Record<string, unknown>, wheres: ParsedSelect['wheres'], params: unknown[]): boolean {
-  return wheres.every((w) => row[w.col] === evalExpr(w.expr, params));
+  return wheres.every((w) => {
+    const camel = w.col.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+    return (row[w.col] ?? row[camel]) === evalExpr(w.expr, params);
+  });
+}
+
+function readColumn(row: Record<string, unknown>, column: string): unknown {
+  const camel = column.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  return row[column] ?? row[camel];
 }
 
 async function runSelect<T>(parsed: ParsedSelect, params: unknown[]): Promise<T[]> {
@@ -152,17 +163,33 @@ async function runSelect<T>(parsed: ParsedSelect, params: unknown[]): Promise<T[
       if (parsed.orderBy) {
         const { col, dir } = parsed.orderBy;
         const s = dir === 'desc' ? -1 : 1;
-        rows.sort((a, b) => ((a[col] ?? 0) < (b[col] ?? 0) ? -1 : 1) * s);
+        rows.sort((a, b) => {
+          const av = readColumn(a, col) ?? 0;
+          const bv = readColumn(b, col) ?? 0;
+          return (av < bv ? -1 : av > bv ? 1 : 0) * s;
+        });
+      }
+      let selected: Record<string, unknown>[] = parsed.columns === '*'
+        ? rows
+        : rows.map((r) => {
+            const o: Record<string, unknown> = {};
+            for (const c of parsed.columns as string[]) o[c] = readColumn(r, c);
+            return o;
+          });
+      if (parsed.distinct && parsed.columns !== '*') {
+        const seen = new Set<string>();
+        selected = selected.filter((row) => {
+          const key = JSON.stringify(row);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
       }
       if (parsed.limit) {
         const lim = evalExpr(parsed.limit, params);
-        if (typeof lim === 'number') rows = rows.slice(0, lim);
+        if (typeof lim === 'number') selected = selected.slice(0, lim);
       }
-      resolve(parsed.columns === '*' ? rows as T[] : rows.map((r) => {
-        const o: Record<string, unknown> = {};
-        for (const c of parsed.columns as string[]) o[c] = r[c];
-        return o as T;
-      }));
+      resolve(selected as T[]);
     };
     req.onerror = () => reject(req.error ?? new Error('getAll 失败'));
   });

@@ -23,19 +23,24 @@ function makeNode(overrides: Partial<WorkflowNode>): WorkflowNode {
 }
 
 describe('executeImageAiNode', () => {
-  it('暂未实现 → 抛错（明确说明）', async () => {
+  it('未注入图片生成能力 → 抛错（明确说明怎么配）', async () => {
+    // ★ 这个断言从「暂未实现」改成了「需要图片生成能力」——
+    // image-ai 已经真正接上 ai-core 的 generateImage 了（见 image-ai-node.test.ts）。
+    // 完整行为覆盖在 apps/desktop/src/image-ai-node.test.ts。
     const node = makeNode({ type: 'image-ai' });
     await expect(executeImageAiNode(node, {})).rejects.toThrow(
-      /image-ai.*暂未实现/,
+      /image-ai.*图片生成能力/,
     );
   });
 });
 
 describe('executeSpatialAiNode', () => {
-  it('暂未实现 → 抛错', async () => {
+  it('未注入 LLM → 抛错（明确说明）', async () => {
+    // ★ 同上：spatial-ai 已经实现（LLM 翻译 + 本地计算），
+    // 完整行为覆盖在 apps/desktop/src/spatial-ai-node.test.ts。
     const node = makeNode({ type: 'spatial-ai', title: '空间 AI' });
     await expect(executeSpatialAiNode(node, {})).rejects.toThrow(
-      /spatial-ai.*暂未实现/,
+      /spatial-ai.*LLM/,
     );
   });
 });

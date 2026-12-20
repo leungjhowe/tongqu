@@ -278,6 +278,53 @@ describe('executeAggregateNode', () => {
     expect(result[0]?.mean).toBe(20);
   });
 
+  it('agg func=min / max + 全正数 → min 不被硬编码的 0 拉低', async () => {
+    const node = makeNode({
+      type: 'aggregate',
+      params: {
+        aggregations: [
+          { field: 'value', func: 'min', alias: 'lo' },
+          { field: 'value', func: 'max', alias: 'hi' },
+        ],
+      },
+    });
+    const data = [{ value: 10 }, { value: 20 }, { value: 30 }];
+    const result = await executeAggregateNode(node, { input: data }) as Array<Record<string, unknown>>;
+    expect(result[0]?.lo).toBe(10);
+    expect(result[0]?.hi).toBe(30);
+  });
+
+  it('agg func=min / max + 全负数 → max 不被硬编码的 0 拉高', async () => {
+    const node = makeNode({
+      type: 'aggregate',
+      params: {
+        aggregations: [
+          { field: 'value', func: 'min', alias: 'lo' },
+          { field: 'value', func: 'max', alias: 'hi' },
+        ],
+      },
+    });
+    const data = [{ value: -10 }, { value: -20 }];
+    const result = await executeAggregateNode(node, { input: data }) as Array<Record<string, unknown>>;
+    expect(result[0]?.lo).toBe(-20);
+    expect(result[0]?.hi).toBe(-10);
+  });
+
+  it('agg func=min / max + 空数组 → 兜底 0（不是 ±Infinity）', async () => {
+    const node = makeNode({
+      type: 'aggregate',
+      params: {
+        aggregations: [
+          { field: 'value', func: 'min', alias: 'lo' },
+          { field: 'value', func: 'max', alias: 'hi' },
+        ],
+      },
+    });
+    const result = await executeAggregateNode(node, { input: [] }) as Array<Record<string, unknown>>;
+    expect(result[0]?.lo).toBe(0);
+    expect(result[0]?.hi).toBe(0);
+  });
+
   it('未知 agg func → 默认返回 0', async () => {
     const node = makeNode({
       type: 'aggregate',
@@ -292,56 +339,40 @@ describe('executeAggregateNode', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/*  convert 节点（CSV ↔ JSON）                                        */
+/*  convert 节点（自动识别格式 + 坐标系声明）                          */
 /* ------------------------------------------------------------------ */
 describe('executeConvertNode', () => {
   it('null 输入 → 返回 null', async () => {
-    const node = makeNode({
-      type: 'convert',
-      params: { from: 'csv', to: 'json' },
-    });
+    const node = makeNode({ type: 'convert', params: {} });
     expect(await executeConvertNode(node, { input: null })).toBeNull();
   });
 
-  it('CSV → JSON', async () => {
-    const node = makeNode({
-      type: 'convert',
-      params: { from: 'csv', to: 'json' },
-    });
+  it('CSV → 行数组（数值列自动转 number）', async () => {
+    const node = makeNode({ type: 'convert', params: {} });
     const csv = 'name,age\nAlice,30\nBob,25';
-    const result = await executeConvertNode(node, { input: csv }) as Array<Record<string, string>>;
+    const result = await executeConvertNode(node, { input: csv }) as Array<Record<string, unknown>>;
     expect(result).toEqual([
-      { name: 'Alice', age: '30' },
-      { name: 'Bob', age: '25' },
+      { name: 'Alice', age: 30 },
+      { name: 'Bob', age: 25 },
     ]);
   });
 
-  it('JSON → CSV', async () => {
-    const node = makeNode({
-      type: 'convert',
-      params: { from: 'json', to: 'csv' },
-    });
+  it('行数组输入 → 原样规整（不声明格式也能用）', async () => {
+    const node = makeNode({ type: 'convert', params: {} });
     const data = [{ name: 'Alice', age: 30 }];
-    const result = await executeConvertNode(node, { input: data }) as string;
-    expect(result).toContain('name,age');
-    expect(result).toContain('Alice,30');
+    const result = await executeConvertNode(node, { input: data });
+    expect(result).toEqual([{ name: 'Alice', age: 30 }]);
   });
 
-  it('未知转换 → 透传', async () => {
-    const node = makeNode({
-      type: 'convert',
-      params: { from: 'xml', to: 'yaml' },
-    });
-    expect(await executeConvertNode(node, { input: 'passthrough' })).toBe('passthrough');
+  it('认不出表格的文本 → null（不抛错）', async () => {
+    const node = makeNode({ type: 'convert', params: {} });
+    expect(await executeConvertNode(node, { input: 'passthrough' })).toBeNull();
   });
 
-  it('CSV 单行（无 \\n）→ 返回空数组', async () => {
-    const node = makeNode({
-      type: 'convert',
-      params: { from: 'csv', to: 'json' },
-    });
+  it('只有表头没有数据行 → null', async () => {
+    const node = makeNode({ type: 'convert', params: {} });
     const result = await executeConvertNode(node, { input: 'a,b,c' });
-    expect(result).toEqual([]);
+    expect(result).toBeNull();
   });
 });
 
@@ -687,6 +718,21 @@ describe('透传 executor', () => {
     expect(result).toContain('### data');
     expect(result).toContain('### text');
     expect(result).toContain('hello');
+  });
+
+  it('executeReportNode + collectInputs 形状（input 别名 + nodeId）→ 不重复生成 section', async () => {
+    // execute.ts 的 collectInputs 在多上游时会把第一个上游同时写进 `input`
+    // 和它自己的 nodeId key。report 必须跳过 `input` 别名，否则第一个上游出两个 section。
+    const node = makeNode({ id: 'r1', type: 'report' });
+    const result = await executeReportNode(node, {
+      input: 'A 的内容',
+      upA: 'A 的内容',
+      upB: 'B 的内容',
+    });
+    expect(result).toContain('输入源: 2');
+    expect(result).toContain('### upA');
+    expect(result).toContain('### upB');
+    expect(result).not.toContain('### input');
   });
 
   it('executeReportNode + null 输入 → 跳过', async () => {

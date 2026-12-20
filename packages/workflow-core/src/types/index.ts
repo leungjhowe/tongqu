@@ -59,8 +59,38 @@ export interface ExecutionContext {
    * workflow-core 不依赖 ai-core，由调用方（desktop）在 execute() 之前注入。
    */
   lm?: ChatCompleter;
+  /**
+   * 可选的图片生成能力。image-ai 节点需要它。
+   *
+   * 单独一个接口而不是塞进 `lm` —— 文本模型和图片模型是两类能力，
+   * 混在一个接口里会让「只有文本能力的 provider」也被当成能生图。
+   */
+  image?: ImageGenerator;
   /** 可选的导出能力。export-ppt 等节点需要它。 */
   export?: ExportDriver;
+}
+
+/**
+ * 抽象图片生成接口，与 ai-core 的 ImageGenRequest / ImageGenResponse 兼容。
+ */
+export interface ImageGenerator {
+  generate(req: ImageRequest): Promise<ImageResponse>;
+}
+
+export interface ImageRequest {
+  model?: string;
+  prompt: string;
+  size?: string;
+  /** 参考图（data URL 或 http URL）—— 图生图 */
+  image?: string;
+  signal?: AbortSignal;
+}
+
+export interface ImageResponse {
+  /** data URL（`data:image/png;base64,...`） */
+  imageDataUrl?: string | null;
+  /** 远程图片 URL */
+  imageUrl?: string | null;
 }
 
 /**
@@ -97,6 +127,8 @@ export interface ExportPptInput {
   nodeOutputs: Record<string, unknown>;
   /** PPT 标题 */
   title?: string;
+  /** 用于在演示文稿中插入已生成的工作流缩略图。 */
+  pngDataUrl?: string;
 }
 
 /** 执行过程中上报的状态事件 */
@@ -134,11 +166,22 @@ export interface FileNodeOutput {
   parsed?: unknown;
 }
 
+/**
+ * 地图图层规格。
+ *
+ * **字段名必须与 `@tongqu/gis-core` 的 `MapLayerSpec` 完全一致** ——
+ * map 执行器产出的图层要交给 gis-core 的 `addLayer` 渲染，字段名对不上
+ * 就会静默画不出来（历史遗留的 `type` / `style` / `opacity` 字段名
+ * 与 gis-core 的 `kind` / `options` 不兼容，已统一）。
+ *
+ * - `kind: 'line'` + `options.lines` → 飞线图层（弧线 + 终点圆点 + 城市标签）
+ * - 其余 kind → GeoJSON / 内联要素图层
+ */
 export interface MapLayerSpec {
   id: string;
-  type: 'heatmap' | 'flow' | 'choropleth' | 'base' | 'marker' | 'line';
-  source: string;
-  visible?: boolean;
-  opacity?: number;
-  style?: Record<string, unknown>;
+  kind: 'heatmap' | 'flow' | 'choropleth' | 'base' | 'line';
+  name: string;
+  visible: boolean;
+  source: 'csv' | 'geojson' | 'wms' | 'wfs' | 'inline';
+  options?: Record<string, unknown>;
 }

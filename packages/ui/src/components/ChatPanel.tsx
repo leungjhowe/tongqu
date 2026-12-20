@@ -26,7 +26,7 @@ export const ChatPanel = React.forwardRef<HTMLDivElement, ChatPanelProps>(
   (
     {
       className,
-      title = 'Chat AI',
+      title = '流程助手',
       subtitle = '工作流编译器',
       messages = [],
       onSend,
@@ -41,7 +41,7 @@ export const ChatPanel = React.forwardRef<HTMLDivElement, ChatPanelProps>(
     const scrollRef = React.useRef<HTMLDivElement>(null);
 
     React.useEffect(() => {
-      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     }, [messages.length]);
 
     if (collapsed) return null;
@@ -92,7 +92,7 @@ export const ChatPanel = React.forwardRef<HTMLDivElement, ChatPanelProps>(
           )}
         </header>
 
-        <div ref={scrollRef} className="flex-1 overflow-auto p-3 flex flex-col gap-3">
+        <div ref={scrollRef} role="log" aria-live="polite" aria-label="对话记录" className="flex-1 min-h-0 overflow-auto p-4 flex flex-col gap-4">
           {messages.map((m) => (
             <div
               key={m.id}
@@ -130,7 +130,7 @@ export const ChatPanel = React.forwardRef<HTMLDivElement, ChatPanelProps>(
               onChange={(e) => setDraft(e.target.value)}
               placeholder={placeholder}
               className="flex-1"
-              label={undefined}
+              aria-label="消息"
             />
             <Button type="submit" variant="primary" size="md" disabled={!draft.trim()}>
               发送

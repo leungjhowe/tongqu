@@ -95,12 +95,14 @@ describe('useNodeFactory', () => {
       });
     });
 
-    it('convert 节点默认 from=csv to=json', () => {
+    it('convert 节点不带格式参数（格式自动识别）', () => {
       const { updateGraph, result } = setup();
       act(() => result.current.addNode('convert'));
       const updater = updateGraph.mock.calls[0]?.[0];
       const newGraph = (updater as (g: WorkflowGraph) => WorkflowGraph)(emptyGraph);
-      expect(newGraph.nodes[0]?.params).toMatchObject({ from: 'csv', to: 'json' });
+      const params = newGraph.nodes[0]?.params ?? {};
+      expect(params).not.toHaveProperty('from');
+      expect(params).not.toHaveProperty('to');
     });
 
     it('未识别类型 fallback 用 type 字符串作 title + 默认 size', () => {
@@ -235,9 +237,11 @@ describe('useNodeFactory', () => {
       expect(d.params.aggregations).toEqual([]);
     });
 
-    it('export-file / export-json 都是"文件导出"', () => {
+    it('export-file 是"文件导出"、export-json 是"JSON 导出"', () => {
       expect(__test.getNodeDefaults('export-file').title).toBe('文件导出');
-      expect(__test.getNodeDefaults('export-json').title).toBe('文件导出');
+      expect(__test.getNodeDefaults('export-json').title).toBe('JSON 导出');
+      // 两者共用 export-file.ts 执行器，params 字段一致
+      expect(__test.getNodeDefaults('export-json').params.format).toBe('json');
     });
 
     it('map 节点用北京中心', () => {
@@ -260,6 +264,141 @@ describe('useNodeFactory', () => {
 
     it('data 节点复用 text 模板', () => {
       expect(__test.getNodeDefaults('data').title).toBe('文本节点');
+    });
+  });
+
+  describe('getNodeDefaults 新增 15 种类型覆盖', () => {
+    it('text-gen 默认 params 贴合 text-gen.ts 读取的字段', () => {
+      const d = __test.getNodeDefaults('text-gen');
+      expect(d.title).toBe('AI 文本');
+      expect(d.params.systemPrompt).toBe('');
+      expect(d.params.temperature).toBe(0.7);
+      expect(d.params.maxTokens).toBe(1024);
+      // content 供 UI 层（NodeEditor / upstream-context / useNodeChat）使用
+      expect(d.params.content).toBe('');
+      // 不写死 model：模型由 Settings 全局选中项决定，写死会覆盖
+      // ai-core 的 getActiveModel() 选路并把字面量发给 API
+      expect('model' in d.params).toBe(false);
+    });
+
+    it('image-ai / spatial-ai 未实现，params 只有尺寸', () => {
+      for (const t of ['image-ai', 'spatial-ai'] as const) {
+        const d = __test.getNodeDefaults(t);
+        expect(d.params).toEqual({ width: 325, height: 325 });
+      }
+      expect(__test.getNodeDefaults('image-ai').title).toBe('AI 图像');
+      expect(__test.getNodeDefaults('spatial-ai').title).toBe('AI 空间');
+    });
+
+    it('predict 默认 linear-extrapolate + steps/window', () => {
+      const d = __test.getNodeDefaults('predict');
+      expect(d.title).toBe('趋势预测');
+      expect(d.params.method).toBe('linear-extrapolate');
+      expect(d.params.steps).toBe(5);
+      expect(d.params.window).toBe(3);
+    });
+
+    it('spatial 默认 operation=bbox', () => {
+      const d = __test.getNodeDefaults('spatial');
+      expect(d.title).toBe('空间运算');
+      expect(d.params.operation).toBe('bbox');
+    });
+
+    it('statistics 默认 field + 全量 metrics', () => {
+      const d = __test.getNodeDefaults('statistics');
+      expect(d.title).toBe('描述统计');
+      expect(d.params.field).toBe('');
+      expect(d.params.metrics).toEqual([
+        'count',
+        'sum',
+        'avg',
+        'min',
+        'max',
+        'median',
+        'std',
+      ]);
+    });
+
+    it('merge 默认 mode=array', () => {
+      const d = __test.getNodeDefaults('merge');
+      expect(d.title).toBe('数据合并');
+      expect(d.params.mode).toBe('array');
+    });
+
+    it('template 默认 template + variables', () => {
+      const d = __test.getNodeDefaults('template');
+      expect(d.title).toBe('模板渲染');
+      expect(d.params.template).toBe('{{input}}');
+      expect(d.params.variables).toEqual({});
+    });
+
+    it('sensor 默认 scenario/count/intervalMs（不含未被读取的 seed）', () => {
+      const d = __test.getNodeDefaults('sensor');
+      expect(d.title).toBe('传感器');
+      expect(d.params.scenario).toBe('temperature');
+      expect(d.params.count).toBe(10);
+      expect(d.params.intervalMs).toBe(1000);
+      expect('seed' in d.params).toBe(false);
+    });
+
+    it('transform 默认 operation/pattern/template', () => {
+      const d = __test.getNodeDefaults('transform');
+      expect(d.title).toBe('数据变换');
+      expect(d.params.operation).toBe('uppercase');
+      expect(d.params.pattern).toBe('');
+      expect(d.params.template).toBe('');
+    });
+
+    it('report 默认 title', () => {
+      const d = __test.getNodeDefaults('report');
+      expect(d.title).toBe('报告生成');
+      expect(d.params.title).toBe('分析报告');
+    });
+
+    it('export-ppt 默认 title', () => {
+      const d = __test.getNodeDefaults('export-ppt');
+      expect(d.title).toBe('PPT 导出');
+      expect(d.params.title).toBe('工作流报告');
+    });
+
+    it('output / 3d-viewer 只有尺寸（执行器不读 params）', () => {
+      expect(__test.getNodeDefaults('output').title).toBe('结果输出');
+      expect(__test.getNodeDefaults('output').params).toEqual({
+        width: 325,
+        height: 325,
+      });
+      expect(__test.getNodeDefaults('3d-viewer').title).toBe('3D 视图');
+      expect(__test.getNodeDefaults('3d-viewer').params).toEqual({
+        width: 325,
+        height: 325,
+      });
+    });
+  });
+
+  describe('getNodeDefaults 27 种类型全覆盖', () => {
+    // 与 packages/workflow-core/src/types/index.ts 的 NodeType 保持一致
+    const ALL_TYPES: WorkflowNode['type'][] = [
+      'data', 'transform', 'output',
+      'text', 'image', 'file', 'map-data', 'sensor', 'template',
+      'filter', 'aggregate', 'spatial', 'convert', 'statistics', 'merge',
+      'text-gen', 'image-ai', 'spatial-ai', 'predict',
+      'export-file', 'export-ppt', 'export-json', 'report',
+      'map', 'chart', 'table', '3d-viewer',
+    ];
+
+    it('恰好 27 种类型', () => {
+      expect(ALL_TYPES).toHaveLength(27);
+    });
+
+    it('每种类型都返回中文 title + 325 尺寸', () => {
+      for (const t of ALL_TYPES) {
+        const d = __test.getNodeDefaults(t);
+        // title 不得是英文 type 名（即不得落到 default 分支）
+        expect(d.title).not.toBe(t);
+        expect(d.title).toMatch(/[\u4e00-\u9fa5]/);
+        expect(d.params.width).toBe(325);
+        expect(d.params.height).toBe(325);
+      }
     });
   });
 });

@@ -1,3 +1,4 @@
+import NodeHeading from '../NodeHeading';
 import { memo, useCallback, useRef } from 'react';
 import { Handle, Position, NodeResizeControl } from '@xyflow/react';
 import type { NodeExecutionStatus } from '@tongqu/workflow-core';
@@ -48,13 +49,9 @@ function ImageNodeImpl(props: ImageNodeProps) {
   }, [handleFile]);
 
   return (
-    <div className={`group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${getNodeBorderClass(status, active, pending)}`} style={{ width: `${nodeWidth}px` }}>
-      {pending && (
-        <div className="absolute inset-0 rounded-xl pointer-events-none overflow-hidden z-20">
-          <div className="absolute inset-[-2px] rounded-xl" style={{ background: 'conic-gradient(from 0deg, transparent, hsl(var(--primary)) 20%, transparent 40%)', animation: 'spin 3s linear infinite' }} />
-          <div className="absolute inset-[1px] rounded-[11px] bg-card" />
-        </div>
-      )}
+    <div className={`workflow-node group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${getNodeBorderClass(status, active, pending)}`} style={{ width: `${nodeWidth}px` }}>
+      {pending && <div className="workflow-node__pending" role="status" aria-label="正在处理节点" />}
+      <NodeHeading title={props.title} type="image" />
       <NodeStatusBadge status={status} />
       <NodeResizeControl position="top-left" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tl" /></NodeResizeControl>
       <NodeResizeControl position="top-right" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tr" /></NodeResizeControl>
@@ -73,11 +70,11 @@ function ImageNodeImpl(props: ImageNodeProps) {
         </div>
       </Handle>
       {/* 图片内容 — 占满节点 */}
-      <div className="absolute inset-0 overflow-hidden rounded-[11px] z-10" onDrop={handleDrop} onDragOver={(e) => e.preventDefault()}>
+      <div className="workflow-node__media absolute inset-0 overflow-hidden rounded-[11px] z-10" onDrop={handleDrop} onDragOver={(e) => e.preventDefault()}>
         {src ? (
           <img src={src} alt={title} className="w-full h-full object-cover" />
         ) : (
-          <div className="flex flex-col items-center justify-center h-full text-muted-foreground/50 gap-2 bg-secondary/30">
+          <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-2 bg-secondary/30">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></svg>
             <span className="text-xs">拖拽图片到此处</span>
           </div>

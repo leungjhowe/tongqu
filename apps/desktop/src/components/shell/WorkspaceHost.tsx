@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import WorkspaceProject from "@/pages/WorkspaceProject";
+import { FilePlus2 } from "lucide-react";
 import WorkspaceTabBar from "./WorkspaceTabBar";
 import NewProjectModal from "./NewProjectModal";
 import { useWorkspaceTabsStore } from "@/stores/workspaceTabsStore";
@@ -30,7 +31,9 @@ import { getProjectById, type Project } from "@tongqu/data-core";
  */
 export default function WorkspaceHost() {
   const { id: routeId } = useParams<{ id: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
+  const initialPrompt = (location.state as { initialPrompt?: unknown } | null)?.initialPrompt;
   const tabs = useWorkspaceTabsStore((s) => s.tabs);
   const activeId = useWorkspaceTabsStore((s) => s.activeId);
   const openTab = useWorkspaceTabsStore((s) => s.openTab);
@@ -66,14 +69,17 @@ export default function WorkspaceHost() {
   /** 激活标签 → URL 同步（保持刷新后能定位） */
   useEffect(() => {
     if (!activeId || activeId === routeId) return;
-    navigate(`/app/workspace/${activeId}`, { replace: true });
+    navigate(`/app/workspace/${activeId}`, {
+      replace: true,
+      state: typeof initialPrompt === "string" && initialPrompt.trim()
+        ? { initialPrompt }
+        : undefined,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId]);
+  }, [activeId, initialPrompt]);
 
   return (
-    // pt-20 让出全局 Header（h-20 absolute 浮在顶部）—— 工作区是沉浸式全屏，
-    // Header 不占布局流，标签栏必须自己避开，否则被 NavRail 盖住点不到。
-    <div className="h-full w-full flex flex-col min-h-0 bg-background pt-20">
+    <div className="h-full w-full flex flex-col min-h-0 bg-background">
       <WorkspaceTabBar onNewTab={() => setModalOpen(true)} />
 
       {/* keep-alive 容器：所有打开的实例同时在 DOM 里，只有激活的可见 */}
@@ -100,8 +106,30 @@ export default function WorkspaceHost() {
         })}
 
         {tabs.length === 0 && (
-          <div className="absolute inset-0 flex items-center justify-center text-body text-muted-foreground">
-            没有打开的工作流，点右上角「+」新建一个
+          <div className="absolute inset-0 flex items-center justify-center px-6">
+            <section className="w-full max-w-lg rounded-xl border border-border-strong bg-card p-6 text-center">
+              <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/15 text-primary">
+                <FilePlus2 className="h-6 w-6" aria-hidden />
+              </span>
+              <h1 className="text-heading-md font-semibold text-foreground">还没有打开的工作流</h1>
+              <p className="mt-2 text-body text-muted-foreground">新建空白流程，或从交通规划场景模板开始。</p>
+              <div className="mt-5 flex justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(true)}
+                  className="h-10 rounded-lg bg-primary px-4 text-button font-medium text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  新建工作流
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("/app/templates")}
+                  className="h-10 rounded-lg border border-border-strong px-4 text-button text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  浏览模板
+                </button>
+              </div>
+            </section>
           </div>
         )}
       </div>
@@ -112,7 +140,12 @@ export default function WorkspaceHost() {
         onCreated={(project: Project) => {
           setModalOpen(false);
           openTab(project.id, project.name);
-          navigate(`/app/workspace/${project.id}`, { replace: true });
+          navigate(`/app/workspace/${project.id}`, {
+            replace: true,
+            state: typeof initialPrompt === "string" && initialPrompt.trim()
+              ? { initialPrompt }
+              : undefined,
+          });
         }}
       />
     </div>

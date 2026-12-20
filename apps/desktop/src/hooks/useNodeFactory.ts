@@ -8,57 +8,182 @@ const NODE_SIZE = 325;
 const BASE_OFFSET = 50;
 const RANDOM_RANGE = 30;
 
-/** 根据节点类型返回默认 title + params（统一 325px 尺寸）。 */
+/**
+ * 根据节点类型返回默认 title + params（统一 325px 尺寸）。
+ *
+ * params 的字段名必须与 `packages/workflow-core/src/executors/` 下对应执行器
+ * 真正读取的字段一致，否则执行器会走 `?? 默认值` 分支导致行为不符合预期。
+ * 每条 case 上方标注了该执行器读取的字段，便于后续核对。
+ */
 function getNodeDefaults(
   type: WorkflowNode['type'],
 ): { title: string; params: Record<string, unknown> } {
   const base = { width: NODE_SIZE, height: NODE_SIZE };
   switch (type) {
+    // executors/data.ts + executors/text.ts：读 params.content
     case 'text':
     case 'data':
+      return { title: '文本节点', params: { content: '', ...base } };
+
+    // executors/text-gen.ts：读 systemPrompt / model / temperature / maxTokens
+    // 注意：
+    // 1. prompt 来自上游 inputs.input，不在 params 里
+    // 2. 刻意不写 model —— 实际模型由 Settings 里全局选中的模型决定
+    //    （ai-core 的 LLMService.complete 按 getActiveModel() 选 provider）。
+    //    若在此写死 model:'default'，OpenAICompatibleProvider 会把字面量
+    //    'default' 发给 API 导致 400；留空让执行器走 ?? 'default' 兜底，
+    //    行为与改动前完全一致。
+    // 3. content 保留 —— 执行器不读它，但 UI 层（NodeEditor 渲染 /
+    //    upstream-context 采集 / useNodeChat 回写）都依赖 params.content，
+    //    去掉会让 text-gen 画布卡片把 title 当正文显示。
     case 'text-gen':
       return {
-        title: type === 'text-gen' ? 'AI 文本' : '文本节点',
-        params: { content: '', ...base },
+        title: 'AI 文本',
+        params: {
+          content: '',
+          systemPrompt: '',
+          temperature: 0.7,
+          maxTokens: 1024,
+          ...base,
+        },
       };
+
+    // executors/image-ai.ts：执行器当前直接抛错（未实现），params 留空避免误导
+    case 'image-ai':
+      return { title: 'AI 图像', params: { ...base } };
+
+    // executors/spatial-ai.ts：执行器当前直接抛错（未实现），params 留空避免误导
+    case 'spatial-ai':
+      return { title: 'AI 空间', params: { ...base } };
+
+    // executors/image.ts：读 params.src
     case 'image':
       return { title: '图片节点', params: { src: '', ...base } };
+
+    // executors/file.ts：读 params.name / size / mimeType
     case 'file':
       return {
         title: '文件节点',
         params: { name: '', size: 0, mimeType: '', ...base },
       };
+
+    // executors/map.ts：读 params.layers / center / zoom
     case 'map-data':
       return {
         title: '地图数据',
         params: { layers: [], center: [116.4, 39.9], zoom: 10, ...base },
       };
+
+    // executors/sensor.ts：读 scenario / count / intervalMs
+    // 注意 seed 在执行器里并未被读取（它用 node.id 做 hash），故不写入 params
+    case 'sensor':
+      return {
+        title: '传感器',
+        params: {
+          scenario: 'temperature',
+          count: 10,
+          intervalMs: 1000,
+          ...base,
+        },
+      };
+
+    // executors/template.ts：读 params.template / params.variables
+    case 'template':
+      return {
+        title: '模板渲染',
+        params: { template: '{{input}}', variables: {}, ...base },
+      };
+
+    // executors/convert.ts：格式自动识别，只有坐标系需要用户声明
     case 'convert':
       return {
         title: '格式转换',
-        params: { from: 'csv', to: 'json', ...base },
+        params: { ...base },
       };
+
+    // executors/transform.ts：读 operation / pattern / template
+    case 'transform':
+      return {
+        title: '数据变换',
+        params: { operation: 'uppercase', pattern: '', template: '', ...base },
+      };
+
+    // executors/filter.ts：读 params.conditions（数组）/ params.logic
     case 'filter':
       return {
         title: '数据过滤',
         params: { conditions: [], logic: 'and', ...base },
       };
+
+    // executors/aggregate.ts：读 params.groupBy / params.aggregations
     case 'aggregate':
       return {
         title: '数据聚合',
         params: { groupBy: [], aggregations: [], ...base },
       };
+
+    // executors/statistics.ts：读 params.field / params.metrics（数组）
+    case 'statistics':
+      return {
+        title: '描述统计',
+        params: {
+          field: '',
+          metrics: ['count', 'sum', 'avg', 'min', 'max', 'median', 'std'],
+          ...base,
+        },
+      };
+
+    // executors/spatial.ts：读 params.operation
+    case 'spatial':
+      return { title: '空间运算', params: { operation: 'bbox', ...base } };
+
+    // executors/merge.ts：读 params.mode
+    case 'merge':
+      return { title: '数据合并', params: { mode: 'array', ...base } };
+
+    // executors/predict.ts：读 method / steps / window
+    case 'predict':
+      return {
+        title: '趋势预测',
+        params: { method: 'linear-extrapolate', steps: 5, window: 3, ...base },
+      };
+
+    // executors/output.ts：不读任何 params（仅包一层节点元数据）
+    case 'output':
+      return { title: '结果输出', params: { ...base } };
+
+    // executors/report.ts：读 params.title（缺省时回落到 node.title）
+    case 'report':
+      return { title: '报告生成', params: { title: '分析报告', ...base } };
+
+    // executors/export-file.ts：读 params.format / params.fileName
+    // export-json 与 export-file 共用同一执行器，格式固定为 json
     case 'export-file':
-    case 'export-json':
       return {
         title: '文件导出',
         params: { format: 'json', fileName: 'export', ...base },
       };
+    case 'export-json':
+      return {
+        title: 'JSON 导出',
+        params: { format: 'json', fileName: 'export', ...base },
+      };
+
+    // executors/export-ppt.ts：读 params.title（缺省时回落到 graph.name）
+    case 'export-ppt':
+      return { title: 'PPT 导出', params: { title: '工作流报告', ...base } };
+
+    // executors/map.ts：读 params.layers / center / zoom
     case 'map':
       return {
         title: '地图视图',
-        params: { layers: [], center: [116.4, 39.9], zoom: 10, ...base },
+        // sourceCrs：数据坐标系声明。业务数据（GPS 采集）绝大多数是 WGS84，
+        // 底图（高德）是 GCJ-02 —— 不声明的话 gis-core 按默认 WGS84 处理，
+        // 两者差约 600 米，高速路口这种精度下就是错的。
+        params: { layers: [], center: [116.4, 39.9], zoom: 10, sourceCrs: 'wgs84', ...base },
       };
+
+    // executors/view.ts：只透传 inputs.input，params 由 UI 层渲染组件消费
     case 'chart':
       return { title: '图表视图', params: { type: 'bar', x: '', y: '', ...base } };
     case 'table':
@@ -66,6 +191,9 @@ function getNodeDefaults(
         title: '表格视图',
         params: { columns: [], pageSize: 10, ...base },
       };
+    case '3d-viewer':
+      return { title: '3D 视图', params: { ...base } };
+
     default:
       return { title: type, params: { ...base } };
   }

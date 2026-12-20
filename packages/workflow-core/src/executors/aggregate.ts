@@ -45,8 +45,11 @@ function calcAgg(data: unknown[], field: string, func: string): unknown {
     case 'sum': return vals.reduce((a, b) => a + b, 0);
     case 'avg': return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
     case 'count': return data.length;
-    case 'max': return Math.max(...vals, 0);
-    case 'min': return Math.min(...vals, 0);
+    // 注意：不能写成 `Math.max(...vals, 0)` / `Math.min(...vals, 0)` ——
+    // 额外的 0 会参与比较，导致全正数时 min 恒为 0、全负数时 max 恒为 0。
+    // 空数组时 Math.max()/Math.min() 返回 ±Infinity，所以显式兜底 0。
+    case 'max': return vals.length ? Math.max(...vals) : 0;
+    case 'min': return vals.length ? Math.min(...vals) : 0;
     default: return 0;
   }
 }

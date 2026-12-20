@@ -116,7 +116,7 @@ describe('useNodeChat', () => {
       expect(result.current.pendingNodeIds.has('n1')).toBe(false);
       // 草稿清空
       expect(result.current.nodeDrafts.get('n1')).toBe('');
-      // 用户 + AI 两条消息
+      // 请求成功时，用户 + AI 两条消息
       const msgs = result.current.nodeMessages.get('n1') ?? [];
       expect(msgs).toHaveLength(2);
       expect(msgs[0]?.role).toBe('user');
@@ -352,7 +352,7 @@ describe('useNodeChat', () => {
   });
 
   describe('sendChat - 未选模型', () => {
-    it('getCurrentModel 返回 null 时直接返回提示', async () => {
+    it('getCurrentModel 返回 null 时记录错误但不写入 AI 回复', async () => {
       vi.mocked(llm.getCurrentModel).mockReturnValue(null);
       const node = makeNode({ id: 'n1' });
       const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
@@ -366,12 +366,14 @@ describe('useNodeChat', () => {
       expect(llm.complete).not.toHaveBeenCalled();
       expect(llm.generateImage).not.toHaveBeenCalled();
       const msgs = result.current.nodeMessages.get('n1') ?? [];
-      expect(msgs[1]?.content).toBe('请先选择 AI 模型');
+      expect(msgs).toHaveLength(1);
+      expect(result.current.nodeChatErrors.get('n1')).toBe('请先选择可用的 AI 模型。');
+      expect(graphRef.current.nodes[0]?.params.content).toBe('existing content');
     });
   });
 
   describe('abortChat', () => {
-    it('调用 abortChat 后 sendChat 收到 AbortError，AI 消息为"已停止生成"', async () => {
+    it('调用 abortChat 后 sendChat 收到 AbortError，不写入失败内容', async () => {
       const node = makeNode({ id: 'n1' });
       const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
       const updateGraph = vi.fn();
@@ -404,7 +406,8 @@ describe('useNodeChat', () => {
 
       expect(result.current.pendingNodeIds.has('n1')).toBe(false);
       const msgs = result.current.nodeMessages.get('n1') ?? [];
-      expect(msgs[1]?.content).toBe('已停止生成');
+      expect(msgs).toHaveLength(1);
+      expect(result.current.nodeChatErrors.has('n1')).toBe(false);
     });
 
     it('不传 activeNodeId 时只 abort controller，不清 pending', async () => {
@@ -440,8 +443,8 @@ describe('useNodeChat', () => {
   });
 
   describe('异常分支', () => {
-    it('LLM 抛非 AbortError 时写入"AI 回复失败：..."', async () => {
-      const node = makeNode({ id: 'n1' });
+    it('LLM 失败时只记录内联错误，不写 AI 消息或节点正文', async () => {
+      const node = makeNode({ id: 'n1', params: { content: '原节点内容' } });
       const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
       const updateGraph = vi.fn();
       vi.mocked(llm.complete).mockRejectedValueOnce(new Error('网络错误'));
@@ -453,12 +456,14 @@ describe('useNodeChat', () => {
       });
 
       const msgs = result.current.nodeMessages.get('n1') ?? [];
-      expect(msgs[1]?.content).toBe('AI 回复失败：网络错误');
+      expect(msgs).toHaveLength(1);
+      expect(result.current.nodeChatErrors.get('n1')).toBe('网络错误');
+      expect(graphRef.current.nodes[0]?.params.content).toBe('原节点内容');
+      expect(updateGraph).not.toHaveBeenCalled();
       expect(result.current.pendingNodeIds.has('n1')).toBe(false);
     });
 
-    it('LLM 抛非 Error 抛错（如字符串）→ fallback“未知错误”', async () => {
-      // 覆盖 `err instanceof Error ? err.message : '未知错误'` 的 false 分支
+    it('LLM 抛非 Error 值时显示通用错误 tag', async () => {
       const node = makeNode({ id: 'n1' });
       const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
       const updateGraph = vi.fn();
@@ -471,7 +476,8 @@ describe('useNodeChat', () => {
       });
 
       const msgs = result.current.nodeMessages.get('n1') ?? [];
-      expect(msgs[1]?.content).toBe('AI 回复失败：未知错误');
+      expect(msgs).toHaveLength(1);
+      expect(result.current.nodeChatErrors.get('n1')).toBe('请求失败，请检查模型配置后重试。');
     });
   });
 

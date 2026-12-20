@@ -198,9 +198,48 @@ describe('executeTextGenNode', () => {
     expect(result).toBe('AI 回复');
     expect(lm.complete).toHaveBeenCalledTimes(1);
     const args = lm.complete.mock.calls[0]?.[0];
-    expect(args?.model).toBe('default');
+    // 必须是空串而非字面量 'default'：provider 用 `req.model || config.model`
+    // 选模型，传 'default' 会把非法模型名发给 API（MiniMax 直接 400）
+    expect(args?.model).toBe('');
     expect(args?.messages).toHaveLength(1);
     expect(args?.messages[0]?.content).toBe('user prompt');
+  });
+
+  it('params.model 为纯空格 → 归一化为空串（回落全局模型）', async () => {
+    const node = makeNode({ type: 'text-gen', params: { model: '   ' } });
+    const lm = { complete: vi.fn().mockResolvedValue({ content: 'ok' }) };
+    await executeTextGenNode(node, { input: 'q' }, { lm: lm as never });
+    expect(lm.complete.mock.calls[0]?.[0]?.model).toBe('');
+  });
+
+  it('剥离开头的 <think> 推理段（MiniMax M3 / DeepSeek-R1 等）', async () => {
+    const node = makeNode({ type: 'text-gen' });
+    const lm = {
+      complete: vi.fn().mockResolvedValue({
+        content: '<think>We need answer in Chinese, 3 bullets.</think>\n\n1. 结论一\n2. 结论二',
+      }),
+    };
+    const result = await executeTextGenNode(node, { input: 'q' }, { lm: lm as never });
+    expect(result).toBe('1. 结论一\n2. 结论二');
+    expect(result).not.toContain('<think>');
+  });
+
+  it('<think> 未闭合（被 max_tokens 截断）→ 返回空串', async () => {
+    const node = makeNode({ type: 'text-gen' });
+    const lm = {
+      complete: vi.fn().mockResolvedValue({ content: '<think>We need answer in Chinese, 3 bul' }),
+    };
+    const result = await executeTextGenNode(node, { input: 'q' }, { lm: lm as never });
+    expect(result).toBe('');
+  });
+
+  it('正文里提到 <think> 但不在开头 → 原样保留（不误伤）', async () => {
+    const node = makeNode({ type: 'text-gen' });
+    const lm = {
+      complete: vi.fn().mockResolvedValue({ content: '这段代码会输出 <think> 标签' }),
+    };
+    const result = await executeTextGenNode(node, { input: 'q' }, { lm: lm as never });
+    expect(result).toBe('这段代码会输出 <think> 标签');
   });
 
   it('systemPrompt 注入 → messages[0] 是 system', async () => {

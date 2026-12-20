@@ -1,5 +1,12 @@
-import { describe, it, expect } from 'vitest';
-import { suggestTemplate } from '@tongqu/ai-core';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  suggestTemplate,
+  llm,
+  LLMService,
+  OpenAICompatibleProvider,
+  setRelayApiKey,
+  setRelayChatTransport,
+} from '@tongqu/ai-core';
 
 describe('@tongqu/ai-core/suggestTemplate', () => {
   it('匹配 "数据" 关键词 → 返回含数据关键词的模板名', () => {
@@ -35,5 +42,129 @@ describe('@tongqu/ai-core/suggestTemplate', () => {
 
   it('空字符串 → "自定义工作流"', () => {
     expect(suggestTemplate('')).toBe('自定义工作流');
+  });
+});
+
+/**
+ * 未配置 API key 时必须前置拦截，不能带着空 Bearer 打真实接口。
+ *
+ * 回归背景：`getActiveModel()` 默认 `{providerId:'openai', modelId:'gpt-4o'}`，
+ * 全新安装（没配过 key）跑工作流时 text-gen 节点会真的向 api.openai.com 发 POST，
+ * 拿到 401 后把 OpenAI 的原始错误正文抛给用户。
+ */
+describe('@tongqu/ai-core/LLMService 未配置 API key 的前置校验', () => {
+  const KEYS = ['tps-ai-provider-api-keys', 'tps-ai-relay-api-keys', 'tps-ai-active-model', 'tps-ai-relays'];
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    for (const k of KEYS) localStorage.removeItem(k);
+    fetchSpy = vi.spyOn(globalThis, 'fetch');
+  });
+
+  afterEach(() => {
+    fetchSpy.mockRestore();
+    for (const k of KEYS) localStorage.removeItem(k);
+  });
+
+  it('complete() 未配 key → 抛中文提示且不发任何请求', async () => {
+    await expect(
+      llm.complete({ model: 'gpt-4o', messages: [{ role: 'user', content: 'hi' }] }),
+    ).rejects.toThrow(/未配置.*API key/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('generateImage() 未配 key → 抛中文提示且不发任何请求', async () => {
+    await expect(
+      llm.generateImage({ prompt: '一张图' }),
+    ).rejects.toThrow(/未配置.*API key/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('key 为纯空格 → 同样拦截（trim 后为空）', async () => {
+    localStorage.setItem('tps-ai-provider-api-keys', JSON.stringify({ openai: '   ' }));
+    await expect(
+      llm.complete({ model: 'gpt-4o', messages: [{ role: 'user', content: 'hi' }] }),
+    ).rejects.toThrow(/未配置.*API key/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('中转站未配 key → 抛中转站专属提示', async () => {
+    localStorage.setItem('tps-ai-relays', JSON.stringify([
+      { id: 'r1', name: '我的中转站', baseUrl: 'https://example.com/v1', apiKey: '', models: ['m1'] },
+    ]));
+    localStorage.setItem('tps-ai-active-model', JSON.stringify({ relayId: 'r1', modelId: 'm1' }));
+    // LLMService 在构造时就把 relays 读进内存，必须用新实例才能读到刚写入的中转站
+    const svc = new LLMService();
+    await expect(
+      svc.complete({ model: 'm1', messages: [{ role: 'user', content: 'hi' }] }),
+    ).rejects.toThrow(/未配置中转站「我的中转站」的 API key/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('OpenAI-compatible relay chat transport', () => {
+  const request = {
+    model: 'gpt-6.2-sol',
+    messages: [{ role: 'user' as const, content: '1+1' }],
+  };
+
+  it('用注入的桌面传输发送正确端点和所选模型并解析响应', async () => {
+    const transport = vi.fn().mockResolvedValue({
+      status: 200,
+      body: JSON.stringify({ choices: [{ message: { content: '2' } }] }),
+    });
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'https://relay.example/v1/',
+      apiKey: 'secret',
+      model: 'gpt-6.2-sol',
+    }, transport);
+
+    await expect(provider.complete(request)).resolves.toMatchObject({ content: '2' });
+    expect(transport).toHaveBeenCalledWith(expect.objectContaining({
+      endpoint: 'https://relay.example/v1/chat/completions',
+      apiKey: 'secret',
+      body: expect.objectContaining({ model: 'gpt-6.2-sol' }),
+    }));
+  });
+
+  it('将未收到原生传输响应转成可读错误', async () => {
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'https://relay.example/v1',
+      apiKey: 'secret',
+      model: 'gpt-6.2-sol',
+    }, vi.fn().mockResolvedValue(undefined));
+
+    await expect(provider.complete(request)).rejects.toThrow(/没有收到中转站响应/);
+  });
+
+  it('LLMService 将当前选中的中转模型路由到桌面传输', async () => {
+    localStorage.setItem('tps-ai-relays', JSON.stringify([{
+      id: 'relay-test',
+      name: '测试中转站',
+      baseUrl: 'https://relay.example/v1',
+      apiKey: '',
+      models: ['gpt-6.2-sol'],
+    }]));
+    localStorage.setItem('tps-ai-active-model', JSON.stringify({ relayId: 'relay-test', modelId: 'gpt-6.2-sol' }));
+    setRelayApiKey('relay-test', 'relay-test-key');
+    const transport = vi.fn().mockResolvedValue({
+      status: 200,
+      body: JSON.stringify({ choices: [{ message: { content: '2' } }] }),
+    });
+    setRelayChatTransport(transport);
+
+    try {
+      await expect(new LLMService().complete(request)).resolves.toMatchObject({ content: '2' });
+      expect(transport).toHaveBeenCalledWith(expect.objectContaining({
+        endpoint: 'https://relay.example/v1/chat/completions',
+        apiKey: 'relay-test-key',
+        body: expect.objectContaining({ model: 'gpt-6.2-sol' }),
+      }));
+    } finally {
+      setRelayChatTransport(undefined);
+      for (const key of ['tps-ai-relays', 'tps-ai-active-model', 'tps-ai-relay-api-keys']) {
+        localStorage.removeItem(key);
+      }
+    }
   });
 });

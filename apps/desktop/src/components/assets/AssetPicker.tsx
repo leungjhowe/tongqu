@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { X, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { X, Search, Package } from 'lucide-react';
 import AssetCard from './AssetCard';
 import type { Asset } from '@/types/asset';
+import '@/styles/resources.scss';
 
 interface AssetPickerProps {
   assets: Asset[];
@@ -11,65 +12,17 @@ interface AssetPickerProps {
 
 export default function AssetPicker({ assets, onSelect, onClose }: AssetPickerProps) {
   const [query, setQuery] = useState('');
-
-  const filtered = query.trim()
-    ? assets.filter(
-        (a) =>
-          a.name.toLowerCase().includes(query.toLowerCase()) ||
-          a.tags.some((t) => t.toLowerCase().includes(query.toLowerCase())),
-      )
-    : assets;
+  const searchRef = useRef<HTMLInputElement>(null);
+  const q = query.trim().toLowerCase();
+  const filtered = assets.filter(a => !q || a.name.toLowerCase().includes(q) || a.tags.some(t => t.toLowerCase().includes(q)));
+  useEffect(() => { searchRef.current?.focus(); }, []);
 
   return (
-    <div
-      className="absolute left-0 bottom-full mb-2 w-[380px] rounded-xl border border-border bg-card shadow-elevation-3 z-50 overflow-hidden"
-      onClick={(e) => e.stopPropagation()}
-    >
-      {/* header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-border">
-        <span className="text-caption-medium text-foreground">选择素材</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-6 h-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      {/* search */}
-      <div className="px-3 py-2 border-b border-border">
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/60" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索素材..."
-            className="w-full h-8 pl-8 pr-3 rounded-md bg-secondary/40 border border-border/60 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:border-primary"
-          />
-        </div>
-      </div>
-
-      {/* grid */}
-      <div className="p-2 max-h-[360px] overflow-y-auto">
-        {filtered.length === 0 ? (
-          <div className="py-10 text-center text-sm text-muted-foreground/60">
-            {query.trim() ? '无匹配素材' : '暂无素材'}
-          </div>
-        ) : (
-          <div className="grid grid-cols-3 gap-1.5">
-            {filtered.map((a) => (
-              <AssetCard
-                key={a.id}
-                asset={a}
-                readOnly
-                onSelect={() => onSelect(a)}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+    <section role="dialog" aria-label="选择素材" className="resource-picker" onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
+      <header className="resource-picker__header"><h3>选择素材</h3><button type="button" onClick={onClose} className="ui-icon-button" aria-label="关闭素材选择器"><X size={16} aria-hidden /></button></header>
+      <div className="resource-picker__search"><label className="resource-search"><Search size={15} aria-hidden /><input ref={searchRef} type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索名称或标签…" aria-label="搜索素材" /></label></div>
+      <div className="resource-picker__results">{filtered.length === 0 ? <div className="resource-picker__empty"><Package size={25} strokeWidth={1.5} aria-hidden /><strong>{q ? '没有匹配的素材' : '资源库还是空的'}</strong><p>{q ? '试试其他名称或标签。' : '先到资产页上传文件，再添加到节点。'}</p></div> : <div className="resource-picker__grid">{filtered.map(asset => <AssetCard key={asset.id} asset={asset} readOnly onSelect={() => onSelect(asset)} />)}</div>}</div>
+      <footer className="resource-picker__footer">选择素材，将其添加到当前节点</footer>
+    </section>
   );
 }

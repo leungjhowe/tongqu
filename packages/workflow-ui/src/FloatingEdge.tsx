@@ -45,16 +45,32 @@ interface Box {
   height: number;
 }
 
+/**
+ * 浅比较节点包围盒 —— pan 只改 viewport transform，`positionAbsolute` / `measured`
+ * 不变时判定为「未变」，避免每条边每帧重跑 getBezierPath + 重建 SVG path。
+ *
+ * 必须是模块级稳定引用：内联箭头函数会让 useSyncExternalStoreWithSelector
+ * 每次渲染都重新计算 selector，优化失效。
+ */
+function boxEquals(a: Box | null, b: Box | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
 function useNodeBox(nodeId: string | null | undefined): Box | null {
-  return useStore((s) => {
-    if (!nodeId) return null;
-    const n = s.nodeLookup.get(nodeId);
-    if (!n) return null;
-    const pos = (n as any).internals?.positionAbsolute ?? n.position ?? { x: 0, y: 0 };
-    const w = (n as any).measured?.width ?? n.width ?? 325;
-    const h = (n as any).measured?.height ?? n.height ?? w;
-    return { x: pos.x, y: pos.y, width: w, height: h };
-  });
+  return useStore(
+    (s) => {
+      if (!nodeId) return null;
+      const n = s.nodeLookup.get(nodeId);
+      if (!n) return null;
+      const pos = (n as any).internals?.positionAbsolute ?? n.position ?? { x: 0, y: 0 };
+      const w = (n as any).measured?.width ?? n.width ?? 325;
+      const h = (n as any).measured?.height ?? n.height ?? w;
+      return { x: pos.x, y: pos.y, width: w, height: h };
+    },
+    boxEquals,
+  );
 }
 
 function sideToPosition(side: Side): Position {

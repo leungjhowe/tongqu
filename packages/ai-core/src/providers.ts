@@ -24,6 +24,27 @@ export interface LLMResponse {
   raw?: unknown;
 }
 
+export interface RelayChatHttpResponse {
+  status: number;
+  body: string;
+}
+
+export interface RelayChatRequest {
+  endpoint: string;
+  apiKey: string;
+  body: Record<string, unknown>;
+  signal?: AbortSignal;
+}
+
+export type RelayChatTransport = (request: RelayChatRequest) => Promise<RelayChatHttpResponse>;
+
+let relayChatTransport: RelayChatTransport | undefined;
+
+/** Inject the desktop-native relay transport without coupling ai-core to Tauri. */
+export function setRelayChatTransport(transport?: RelayChatTransport): void {
+  relayChatTransport = transport;
+}
+
 // ─── 模型能力 ───
 export type ModelCapability = 'text' | 'image' | 'video' | 'audio';
 
@@ -201,10 +222,144 @@ export function storeRelays(relays: RelayConfig[]): void {
   }
 }
 
+export interface RelayModelsResult {
+  models: string[];
+  endpoint: string;
+  status: number;
+}
+
+export interface RelayModelsHttpResponse {
+  status: number;
+  body: string;
+}
+
+export function getRelayModelsEndpoint(baseUrl: string): URL {
+  const normalizedBaseUrl = baseUrl.trim().replace(/\/+$/, '');
+  if (!normalizedBaseUrl) throw new Error('请先填写中转站 Base URL。');
+
+  let endpoint: URL;
+  try {
+    endpoint = new URL(normalizedBaseUrl);
+  } catch {
+    throw new Error('Base URL 无效，请检查地址格式。');
+  }
+  if (!['http:', 'https:'].includes(endpoint.protocol)) {
+    throw new Error('Base URL 必须使用 http 或 https。');
+  }
+  const path = endpoint.pathname.replace(/\/$/, '');
+  if (path.endsWith('/chat/completions')) {
+    endpoint.pathname = `${path.slice(0, -'/chat/completions'.length)}/models`;
+  } else if (!/(^|\/)models$/.test(path)) {
+    endpoint.pathname = `${path}/models`;
+  }
+  return endpoint;
+}
+
+function getBrowserRelayProxyEndpoint(endpoint: URL): URL {
+  // The Vite dev shell proxies this request from the same origin. This is only
+  // enabled for the local desktop dev port; production Tauri uses its native
+  // command instead, and unit tests keep calling the supplied endpoint.
+  if (typeof window === 'undefined' || window.location.port !== '1420') return endpoint;
+  const proxy = new URL('/__relay_models', window.location.origin);
+  proxy.searchParams.set('target', endpoint.toString());
+  return proxy;
+}
+
+export function parseRelayModelsResponse(
+  endpoint: string,
+  status: number,
+  body: string,
+): RelayModelsResult {
+  if (status < 200 || status >= 300) {
+    if (status === 401 || status === 403) {
+      throw new Error(`鉴权失败（HTTP ${status}）。请检查 API Key 是否有效。`);
+    }
+    if (status === 404 || status === 405) {
+      throw new Error(`模型接口不可用（HTTP ${status}）。请确认 Base URL 指向 OpenAI-compatible API，通常应包含 /v1。`);
+    }
+    throw new Error(`读取模型失败（HTTP ${status}）。请检查 API Key 与中转站地址。`);
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body) as unknown;
+  } catch {
+    throw new Error('中转站返回的模型列表不是有效 JSON。');
+  }
+  const modelRows = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === 'object'
+      ? (payload as { data?: unknown; models?: unknown }).data ?? (payload as { models?: unknown }).models
+      : null;
+  if (!Array.isArray(modelRows)) {
+    throw new Error('模型列表格式不受支持，应返回 OpenAI-compatible 的 data/models 数组。');
+  }
+  const models = modelRows
+    .map((row) => typeof row === 'string' ? row : row && typeof row === 'object' && 'id' in row ? (row as { id?: unknown }).id : null)
+    .filter((id): id is string => typeof id === 'string' && !!id.trim())
+    .map((id) => id.trim());
+  return { models: [...new Set(models)], endpoint, status };
+}
+
+/** Fetch model IDs from an OpenAI-compatible relay's `/models` endpoint. */
+export async function fetchRelayModelsDetailed(
+  baseUrl: string,
+  apiKey = '',
+  nativeRequest?: (endpoint: string, apiKey: string) => Promise<RelayModelsHttpResponse>,
+): Promise<RelayModelsResult> {
+  const endpoint = getRelayModelsEndpoint(baseUrl);
+  if (nativeRequest) {
+    let nativeResponse: RelayModelsHttpResponse | undefined;
+    try {
+      nativeResponse = await nativeRequest(endpoint.toString(), apiKey.trim());
+    } catch (error) {
+      const detail = error instanceof Error && error.message ? `（${error.message}）` : '';
+      throw new Error(`无法连接模型列表${detail}。请检查中转站地址与网络。`);
+    }
+    if (!nativeResponse || typeof nativeResponse.status !== 'number' || typeof nativeResponse.body !== 'string') {
+      throw new Error('桌面端没有收到中转站响应。请检查网络请求适配器。');
+    }
+    return parseRelayModelsResponse(endpoint.toString(), nativeResponse.status, nativeResponse.body);
+  }
+  const requestEndpoint = getBrowserRelayProxyEndpoint(endpoint);
+
+  let response: Response | undefined;
+  try {
+    response = await fetch(requestEndpoint, {
+      headers: apiKey.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {},
+    });
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? `（${error.message}）` : '';
+    throw new Error(`无法连接模型列表${detail}。请检查地址、网络，或中转站是否允许桌面端跨域访问。`);
+  }
+  if (!response || typeof response.ok !== 'boolean') {
+    throw new Error('桌面端没有收到中转站响应。请检查网络请求适配器或中转站跨域配置。');
+  }
+  let body: string;
+  try {
+    body = await response.text();
+  } catch {
+    throw new Error('无法读取中转站响应内容。');
+  }
+  return parseRelayModelsResponse(endpoint.toString(), response.status, body);
+}
+
+export async function fetchRelayModels(baseUrl: string, apiKey = ''): Promise<string[]> {
+  return (await fetchRelayModelsDetailed(baseUrl, apiKey)).models;
+}
+
 export interface ActiveModel {
   providerId: string;
   modelId: string;
   relayId?: string; // 如果是中转站
+}
+
+/** Build the persisted selection for either a built-in provider or a relay model. */
+export function createActiveModelSelection(providerId: string, modelId: string, relays = getRelays()): ActiveModel {
+  const relay = relays.find((item) => item.id === providerId);
+  return relay
+    ? { providerId: 'relay', modelId, relayId: relay.id }
+    : { providerId, modelId };
 }
 
 export function getActiveModel(): ActiveModel {
@@ -295,32 +450,86 @@ export interface ImageGenResponse {
 export class OpenAICompatibleProvider {
   constructor(
     private config: { baseUrl: string; apiKey: string; model: string },
+    private transport?: RelayChatTransport,
   ) {}
 
   async complete(req: LLMRequest): Promise<LLMResponse> {
-    const res = await fetch(`${this.config.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.config.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: req.model || this.config.model,
-        messages: req.messages,
-        temperature: req.temperature ?? 0.7,
-        max_tokens: req.maxTokens ?? 4096,
-      }),
-      signal: req.signal,
-    });
+    const body = {
+      model: req.model || this.config.model,
+      messages: req.messages,
+      temperature: req.temperature ?? 0.7,
+      max_tokens: req.maxTokens ?? 4096,
+    };
+    const baseUrl = this.config.baseUrl.trim().replace(/\/+$/, '');
+    const endpoint = /\/chat\/completions$/i.test(baseUrl)
+      ? baseUrl
+      : `${baseUrl}/chat/completions`;
 
-    if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`API error ${res.status}: ${err}`);
+    let status: number;
+    let responseBody: string;
+    if (this.transport) {
+      let response: RelayChatHttpResponse | undefined;
+      try {
+        response = await this.transport({
+          endpoint,
+          apiKey: this.config.apiKey,
+          body,
+          signal: req.signal,
+        });
+      } catch (error) {
+        if (req.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
+        throw new Error(`无法连接中转站：${error instanceof Error ? error.message : '网络请求失败'}`);
+      }
+      if (!response || typeof response.status !== 'number' || typeof response.body !== 'string') {
+        throw new Error('桌面端没有收到中转站响应，请重试或检查连接。');
+      }
+      status = response.status;
+      responseBody = response.body;
+    } else {
+      let response: Response | undefined;
+      try {
+        response = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.config.apiKey}`,
+          },
+          body: JSON.stringify(body),
+          signal: req.signal,
+        });
+      } catch (error) {
+        if (req.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
+        throw new Error(`无法连接模型服务：${error instanceof Error ? error.message : '网络请求失败'}`);
+      }
+      if (!response || typeof response.ok !== 'boolean') {
+        throw new Error('模型服务没有返回有效响应，请检查连接后重试。');
+      }
+      status = response.status;
+      try {
+        responseBody = await response.text();
+      } catch {
+        throw new Error('无法读取模型服务的响应内容。');
+      }
     }
 
-    const data: any = await res.json();
+    if (status < 200 || status >= 300) {
+      // 服务端可能返回超长 HTML 错误页，截断避免整页塞进 UI 错误提示
+      throw new Error(`API error ${status}: ${responseBody.slice(0, 200)}`);
+    }
+
+    let data: any;
+    try {
+      data = JSON.parse(responseBody);
+    } catch {
+      throw new Error('模型服务返回的内容不是有效 JSON。');
+    }
+    const responseContent = data.choices?.[0]?.message?.content;
+    if (typeof responseContent !== 'string') {
+      const serverMessage = data.error?.message ?? data.message;
+      throw new Error(typeof serverMessage === 'string' ? serverMessage : '模型服务没有返回有效的文本内容。');
+    }
     return {
-      content: data.choices?.[0]?.message?.content ?? '',
+      content: responseContent,
       usage: data.usage,
       raw: data,
     };
@@ -389,6 +598,19 @@ export class LLMService {
   // 获取当前选中的模型定义
   getCurrentModel(): { provider: ProviderDefinition; model: ModelDefinition } | null {
     const active = this.getActiveModel();
+    if (active.relayId) {
+      const relay = this.getRelay(active.relayId);
+      if (!relay || !relay.models.includes(active.modelId)) return null;
+      const provider: ProviderDefinition = {
+        id: 'relay',
+        name: relay.name,
+        type: 'openai-compatible',
+        baseUrl: relay.baseUrl,
+        models: relay.models.map((id) => ({ id, name: id, capabilities: ['text', 'image'] })),
+      };
+      const model = provider.models.find((item) => item.id === active.modelId);
+      return model ? { provider, model } : null;
+    }
     // 先查系统供应商
     const provider = getProviderConfigs().find((p) => p.id === active.providerId);
     if (provider) {
@@ -428,6 +650,11 @@ export class LLMService {
     storeRelays(this.relays);
   }
 
+  updateRelay(config: RelayConfig): void {
+    this.relays = this.relays.map((relay) => relay.id === config.id ? config : relay);
+    storeRelays(this.relays);
+  }
+
   removeRelay(id: string): void {
     this.relays = this.relays.filter((r) => r.id !== id);
     storeRelays(this.relays);
@@ -440,17 +667,26 @@ export class LLMService {
     if (active.relayId) {
       const relay = this.getRelay(active.relayId);
       if (!relay) throw new Error(`Unknown relay: ${active.relayId}`);
+      const relayKey = getRelayApiKey(relay.id);
+      if (!relayKey.trim()) {
+        throw new Error(`未配置中转站「${relay.name}」的 API key，请先在「设置」中填写。`);
+      }
       return new OpenAICompatibleProvider({
         baseUrl: relay.baseUrl,
-        apiKey: getRelayApiKey(relay.id),
+        apiKey: relayKey,
         model: active.modelId,
-      }).complete(req);
+      }, relayChatTransport).complete(req);
     }
 
     const provider = getProviderConfigs().find((p) => p.id === active.providerId);
     if (!provider) throw new Error(`Unknown provider: ${active.providerId}`);
 
     const apiKey = getProviderApiKey(provider.id);
+    // 前置校验：没配 key 时直接抛中文提示，避免带着空 Bearer 打真实接口
+    // （默认 activeModel 是 openai/gpt-4o，全新安装必然命中这里）
+    if (!apiKey.trim()) {
+      throw new Error(`未配置 ${provider.name} 的 API key，请先在「设置 → 模型供应商」中填写。`);
+    }
 
     if (provider.type === 'claude') {
       return new ClaudeProvider(apiKey).complete(req);
@@ -471,9 +707,13 @@ export class LLMService {
     if (active.relayId) {
       const relay = this.getRelay(active.relayId);
       if (!relay) throw new Error(`Unknown relay: ${active.relayId}`);
+      const relayKey = getRelayApiKey(relay.id);
+      if (!relayKey.trim()) {
+        throw new Error(`未配置中转站「${relay.name}」的 API key，请先在「设置」中填写。`);
+      }
       return new OpenAICompatibleProvider({
         baseUrl: relay.baseUrl,
-        apiKey: getRelayApiKey(relay.id),
+        apiKey: relayKey,
         model: active.modelId,
       }).generateImage(req);
     }
@@ -482,6 +722,9 @@ export class LLMService {
     if (!provider) throw new Error(`Unknown provider: ${active.providerId}`);
 
     const apiKey = getProviderApiKey(provider.id);
+    if (!apiKey.trim()) {
+      throw new Error(`未配置 ${provider.name} 的 API key，请先在「设置 → 模型供应商」中填写。`);
+    }
 
     return new OpenAICompatibleProvider({
       baseUrl: provider.baseUrl,

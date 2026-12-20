@@ -1,48 +1,38 @@
-import { ArrowRight } from "lucide-react";
-import type { Project } from "@tongqu/data-core";
-import NewProjectCapsule from "./NewProjectCapsule";
+import { ArrowRight, FilePlus2 } from "lucide-react";
+import type { ProjectSummary } from "@tongqu/data-core";
 import ProjectCapsule from "./ProjectCapsule";
+import "@/styles/home.scss";
 
 interface ProjectRailProps {
-  projects: Project[];
+  projects: ProjectSummary[];
   onOpen: (id: string) => void;
   onNew: () => void;
   onAll: () => void;
+  onTemplates: () => void;
 }
 
-const MAX_RECENT = 3;
-
-export default function ProjectRail({ projects, onOpen, onNew, onAll }: ProjectRailProps) {
-  const isEmpty = projects.length === 0;
-  const recent = projects.slice(0, MAX_RECENT);
-
+export default function ProjectRail({ projects, onOpen, onNew, onAll, onTemplates }: ProjectRailProps) {
+  const recent = projects.slice(0, 4);
   return (
-    <div className="w-full">
-      {isEmpty ? (
-        <div className="flex items-center justify-center py-8 text-body text-muted-foreground">
-          暂无历史项目，去<button onClick={onNew} className="ml-1 text-primary hover:underline">新建一个</button>
+    <section className="tq-recents" aria-labelledby="recent-workflows-heading">
+      <div className="tq-recents__heading">
+        <div><h2 id="recent-workflows-heading">最近工作流</h2></div>
+        {recent.length > 0 && <button type="button" className="tq-recents__all" onClick={onAll}>全部工作流<ArrowRight size={15} aria-hidden /></button>}
+      </div>
+      {recent.length === 0 ? (
+        <div className="tq-empty">
+          <span className="tq-empty__glyph"><FilePlus2 size={18} aria-hidden /></span>
+          <div><h3>这里还没有工作流</h3><p>从空白画布开始，或用一个规划场景模板作为起点。</p></div>
+          <div className="tq-empty__actions">
+            <button type="button" className="tq-inline-link" onClick={onTemplates}>浏览模板<ArrowRight size={14} aria-hidden /></button>
+            <button type="button" className="ui-button ui-button--primary ui-button--sm" onClick={onNew}>新建工作流<ArrowRight size={14} aria-hidden /></button>
+          </div>
         </div>
       ) : (
-        <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            <NewProjectCapsule onClick={onNew} />
-            {recent.map((p) => (
-              <ProjectCapsule key={p.id} project={p} onOpen={onOpen} />
-            ))}
-          </div>
-          <div className="mt-4 flex justify-end">
-            <button
-              type="button"
-              onClick={onAll}
-              className="inline-flex items-center gap-1.5 text-body text-muted-foreground hover:text-foreground transition-colors duration-fast px-2 py-1 rounded-md hover:bg-secondary"
-              aria-label="查看所有项目"
-            >
-              所有项目
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden />
-            </button>
-          </div>
-        </>
+        <div className="tq-recents__list">
+          {recent.map((project) => <ProjectCapsule key={project.id} project={project} onOpen={onOpen} />)}
+        </div>
       )}
-    </div>
+    </section>
   );
 }

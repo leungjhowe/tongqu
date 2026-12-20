@@ -1,24 +1,13 @@
-import { Capsule } from "@tongqu/ui";
 import { APP_NAME } from "@tongqu/shared";
+import { Route } from "lucide-react";
 
-interface LogoProps {
-  onClick?: () => void;
-}
+interface LogoProps { onClick?: () => void; }
 
 export default function Logo({ onClick }: LogoProps) {
   return (
-    <Capsule
-      as="button"
-      onClick={onClick}
-      icon={
-        <span
-          aria-hidden
-          className="w-6 h-6 rounded-md bg-primary text-primary-foreground flex items-center justify-center text-micro font-bold tracking-wider"
-        >
-          TP
-        </span>
-      }
-      label={<span className="text-body-lg text-foreground whitespace-nowrap">{APP_NAME}</span>}
-    />
+    <button type="button" className="app-brand" onClick={onClick} aria-label={APP_NAME} title={APP_NAME}>
+      <span className="app-brand__mark" aria-hidden><Route size={18} strokeWidth={1.7} /></span>
+      <span className="app-brand__lockup"><span className="app-brand__name">通衢</span><span className="app-brand__description">交通分析工作台</span></span>
+    </button>
   );
 }

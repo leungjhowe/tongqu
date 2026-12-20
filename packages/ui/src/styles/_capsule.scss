@@ -1,92 +1,34 @@
+/* Legacy Capsule API, aligned with the shared control system. */
 :root {
-  /* 重新对齐 surface 栈（旧 --capsule-bg vs canvas 对比度仅 1.14，
-     旧 --capsule-border 仅 1.34 —— 胶囊基本看不见）。
-     .capsule 实际渲染是 hsl(--capsule-bg / 0.7) + backdrop blur，
-     所以可见度主要由 2.37 的边框承担。 */
-  --capsule-bg: 220 30% 16%; /* #1d2535  luma 14.29%  CR 1.27 */
-  --capsule-bg-hover: 220 30% 22%; /* #273249  luma 19.35%  CR 1.52 */
-  --capsule-border: 220 26% 34%; /* #404f6d  luma 30.56%  CR 2.37 */
-  --capsule-border-active: 192 88% 56%; /* 跟随 --primary */
-  --capsule-glow: 192 88% 56% / 0.18;
-  --capsule-radius: 9999px;
+  --capsule-bg: var(--card);
+  --capsule-bg-hover: var(--secondary);
+  --capsule-border: var(--border);
+  --capsule-border-active: var(--primary);
+  --capsule-glow: var(--primary) / .1;
+  --capsule-radius: 10px;
 }
-
 .capsule {
   display: inline-flex;
   align-items: center;
-  gap: 0.625rem;
-  padding: 0.625rem 1.25rem;
+  justify-content: center;
+  gap: .625rem;
+  min-height: 40px;
+  padding: .625rem 1rem;
   border-radius: var(--capsule-radius);
-  background: hsl(var(--capsule-bg) / 0.7);
-  border: 1px solid hsl(var(--capsule-border));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: background 200ms ease, border-color 200ms ease, box-shadow 200ms ease, width 200ms ease;
+  background: hsl(var(--capsule-bg));
+  border: 1px solid hsl(var(--capsule-border) / .65);
   color: hsl(var(--foreground));
-  font-size: 1rem;
-  line-height: 1;
+  font-size: 14px;
+  line-height: 1.3;
   cursor: pointer;
   user-select: none;
+  transition: background var(--motion-fast), border-color var(--motion-fast), box-shadow var(--motion-fast);
 }
-
-.capsule:hover {
-  background: hsl(var(--capsule-bg-hover) / 0.85);
-  box-shadow: 0 0 12px hsl(var(--capsule-glow));
-}
-
-.capsule[data-active="true"] {
-  background: hsl(var(--primary) / 0.16);
-  border-color: hsl(var(--capsule-border-active));
-  box-shadow: 0 0 0 1px hsl(var(--capsule-border-active)), 0 0 12px hsl(var(--capsule-glow));
-}
-
-.capsule[data-focus-glow="true"]:focus-within {
-  box-shadow: 0 0 0 1px hsl(var(--capsule-border-active)), 0 0 12px hsl(var(--capsule-glow));
-}
-
-.capsule__label {
-  opacity: 0;
-  max-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: opacity 200ms ease, max-width 200ms ease, margin-left 200ms ease;
-}
-
-.capsule:hover .capsule__label,
-.capsule[data-always-show-label="true"] .capsule__label {
-  opacity: 1;
-  max-width: 160px;
-  margin-left: 0.25rem;
-}
-
-.capsule--dashed {
-  border-style: dashed;
-  border-color: hsl(var(--capsule-border-active) / 0.4);
-  background: transparent;
-}
-
-.capsule--dashed:hover {
-  border-style: solid;
-  border-color: hsl(var(--capsule-border-active));
-  box-shadow: 0 0 12px hsl(var(--capsule-glow));
-}
-
-@media (max-width: 640px) {
-  .capsule:not([data-always-show-label="true"]):hover .capsule__label {
-    opacity: 0;
-    max-width: 0;
-    margin-left: 0;
-  }
-  .capsule__label {
-    transition: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .capsule {
-    transition: none;
-  }
-  .capsule__label {
-    transition: none;
-  }
-}
+.capsule:hover { background: hsl(var(--capsule-bg-hover)); border-color: hsl(var(--border-strong)); }
+.capsule[data-active='true'] { background: hsl(var(--primary) / .1); border-color: hsl(var(--primary) / .5); color: hsl(var(--primary)); }
+.capsule[data-focus-glow='true']:focus-within { box-shadow: 0 0 0 3px hsl(var(--primary) / .14); border-color: hsl(var(--primary)); }
+.capsule__icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.capsule__label { display: inline-flex; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; }
+.capsule:hover .capsule__label, .capsule:focus-visible .capsule__label, .capsule[data-always-show-label='true'] .capsule__label { max-width: 240px; opacity: 1; }
+.capsule--dashed { border-style: dashed; background: transparent; }
+.capsule--dashed:hover { border-color: hsl(var(--primary)); background: hsl(var(--primary) / .06); }

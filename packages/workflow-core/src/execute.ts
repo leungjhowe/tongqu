@@ -71,7 +71,7 @@ async function executeNode(
   inputs: Record<string, unknown>,
   ctx: ExecutionContext,
 ): Promise<unknown> {
-  const depCtx = { lm: ctx.lm, export: ctx.export, signal: ctx.signal };
+  const depCtx = { lm: ctx.lm, image: ctx.image, export: ctx.export, signal: ctx.signal };
   switch (node.type) {
     // ── 数据源 / 转换 ──
     case 'data': return executeDataNode(node, inputs);
@@ -87,8 +87,8 @@ async function executeNode(
     case 'merge': return executeMergeNode(node, inputs);
     // ── AI ──
     case 'text-gen': return executeTextGenNode(node, inputs, depCtx);
-    case 'image-ai': return executeImageAiNode(node, inputs);
-    case 'spatial-ai': return executeSpatialAiNode(node, inputs);
+    case 'image-ai': return executeImageAiNode(node, inputs, depCtx);
+    case 'spatial-ai': return executeSpatialAiNode(node, inputs, depCtx);
     case 'predict': return executePredictNode(node, inputs);
     // ── 视图（仅透传，UI 层渲染） ──
     case 'chart':
@@ -121,6 +121,7 @@ export async function execute(ctx: ExecutionContext): Promise<ExecutionResult> {
   }
   const nodeMap = new Map<string, WorkflowNode>();
   const outputs: Record<string, unknown> = {};
+  const statuses = new Map<string, 'success' | 'error' | 'skipped'>();
   for (const node of ctx.graph.nodes) { nodeMap.set(node.id, node); outputs[node.id] = null; }
   for (const nodeId of order) {
     const node = nodeMap.get(nodeId);
@@ -128,16 +129,29 @@ export async function execute(ctx: ExecutionContext): Promise<ExecutionResult> {
     if (ctx.signal?.aborted) { logs.push({ nodeId, level: 'warn', message: `${node.type}::${node.title} 已跳过（执行被中止）`, ts: Date.now() }); continue; }
     // 上报 start
     ctx.onProgress?.({ nodeId, status: 'running', ts: Date.now() });
+    const failedDependencies = ctx.graph.edges
+      .filter((edge) => edge.target === nodeId && statuses.get(edge.source) !== 'success')
+      .map((edge) => nodeMap.get(edge.source)?.title ?? edge.source);
+    if (failedDependencies.length > 0) {
+      const message = `上游节点未成功，已跳过：${failedDependencies.join('、')}`;
+      logs.push({ nodeId, level: 'error', message, ts: Date.now() });
+      statuses.set(nodeId, 'skipped');
+      ctx.onProgress?.({ nodeId, status: 'error', error: message, ts: Date.now() });
+      continue;
+    }
     const inputs = collectInputs(nodeId, ctx.graph, outputs);
     try {
-      const result = await executeNode(node, inputs, ctx);
+      const nodeContext = { ...ctx, inputs: { ...ctx.inputs, ...outputs } };
+      const result = await executeNode(node, inputs, nodeContext);
       outputs[nodeId] = result;
+      statuses.set(nodeId, 'success');
       logs.push({ nodeId, level: 'info', message: `${node.type}::${node.title} 完成`, ts: Date.now() });
       ctx.onProgress?.({ nodeId, status: 'success', output: result, ts: Date.now() });
     } catch (err) {
       const message = err instanceof Error ? err.message : '未知错误';
       logs.push({ nodeId, level: 'error', message: `${node.type}::${node.title} 失败: ${message}`, ts: Date.now() });
       outputs[nodeId] = null;
+      statuses.set(nodeId, 'error');
       ctx.onProgress?.({ nodeId, status: 'error', error: message, ts: Date.now() });
     }
   }

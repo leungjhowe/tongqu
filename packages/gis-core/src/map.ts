@@ -6,9 +6,21 @@ import VectorLayer from 'ol/layer/Vector';
 import XYZ from 'ol/source/XYZ';
 import VectorSource from 'ol/source/Vector';
 import GeoJSON from 'ol/format/GeoJSON';
+import Feature from 'ol/Feature';
+import LineString from 'ol/geom/LineString';
+import Point from 'ol/geom/Point';
 import { fromLonLat, toLonLat } from 'ol/proj';
-import { Style, Circle as CircleStyle, Fill, Stroke } from 'ol/style';
-import type { MapLayerSpec, MapCapabilities } from './types';
+import { Style, Circle as CircleStyle, Fill, Stroke, Text as TextStyle } from 'ol/style';
+import { parseCrs, transformPoint, DEFAULT_CRS, type CrsCode } from '@tongqu/shared';
+import type { MapLayerSpec, MapCapabilities, FlowLayerOptions } from './types';
+import { resolveFlowStyle, withAlpha } from './flowStyle';
+import {
+  buildArcCoords,
+  flowToWidth,
+  flowRange,
+  flowColor,
+  normalizeFlowLines,
+} from './arc';
 
 /** 默认中心点：东莞市政府 */
 export const DEFAULT_CENTER: [number, number] = [113.74, 22.81];
@@ -40,6 +52,14 @@ export interface CreateMapOptions {
   zoom?: number;
   /** 初始底图源，默认 gaode（中国大陆可访问），可选 osm */
   baseSource?: 'osm' | 'gaode';
+  /**
+   * `center` 所属的坐标系（默认 wgs84）。
+   *
+   * 视口中心来自上游数据推导（`computeFlowView`），用的是**数据坐标系**；
+   * 而底图有自己的一套（高德 = GCJ-02，OSM = WGS84）。
+   * 不对齐的话，地图会「对准」一个偏移了几百米的位置 —— 线条飘在路中间。
+   */
+  centerCrs?: CrsCode;
 }
 
 /** OSM 公共瓦片 */
@@ -71,18 +91,31 @@ function makeGaodeTile(): TileLayer {
 }
 
 export function createMap(options: CreateMapOptions): ManagedMap {
-  const { target, center = DEFAULT_CENTER, zoom = DEFAULT_ZOOM, baseSource = 'gaode' } = options;
-
-  const view = new View({
-    center: fromLonLat(center),
-    zoom,
-  });
+  const {
+    target,
+    center = DEFAULT_CENTER,
+    zoom = DEFAULT_ZOOM,
+    baseSource = 'gaode',
+    centerCrs = DEFAULT_CRS,
+  } = options;
 
   // 初始底图（OSM）。如果 OSM 不可达，tile load error 监听会在运行时自动回退高德。
   let currentBase: { id: 'osm' | 'gaode'; layer: TileLayer } = {
     id: baseSource,
     layer: baseSource === 'gaode' ? makeGaodeTile() : makeOsmTile(),
   };
+
+  // 底图坐标系：高德 = GCJ-02，OSM = WGS84
+  const baseCrs = (id: 'osm' | 'gaode'): CrsCode => (id === 'gaode' ? 'gcj02' : 'wgs84');
+
+  // 视口中心按底图坐标系对齐 —— 中心来自数据推导（数据坐标系），
+  // 直接当底图坐标用会偏约 600 米
+  const alignedCenter = transformPoint(center[0], center[1], centerCrs, baseCrs(currentBase.id));
+
+  const view = new View({
+    center: fromLonLat(alignedCenter),
+    zoom,
+  });
 
   const map = new OlMap({
     target,
@@ -111,6 +144,16 @@ export function createMap(options: CreateMapOptions): ManagedMap {
   const geojson = new GeoJSON();
 
   function addLayerImpl(spec: MapLayerSpec) {
+    // ── 飞线图层：走独立分支，不复用 GeoJSON 读入路径 ──
+    // 飞线是代码算出来的弧线（LineString + 端点圆点 + 标签），
+    // 没有对应的 GeoJSON 文本，readFeatures 读不出来。
+    const flowLayer = tryBuildFlowLayer(spec);
+    if (flowLayer) {
+      businessLayers.set(spec.id, { layer: flowLayer, spec });
+      map.addLayer(flowLayer);
+      return;
+    }
+
     let source: VectorSource | null = null;
     if (spec.source === 'inline' && spec.options?.['geojson']) {
       source = new VectorSource({
@@ -142,6 +185,116 @@ export function createMap(options: CreateMapOptions): ManagedMap {
     });
     businessLayers.set(spec.id, { layer, spec });
     map.addLayer(layer);
+  }
+
+  /**
+   * 构造飞线图层。
+   *
+   * 返回 null 表示「这不是飞线图层」，调用方回落到原有 GeoJSON 路径 ——
+   * 这样既支持新增的 `kind: 'line'`，也保持 `'flow'`（MapPage 上传 GeoJSON
+   * 时用的 kind）原有行为不变，不会让现有功能回归。
+   */
+  function tryBuildFlowLayer(spec: MapLayerSpec): VectorLayer | null {
+    if (spec.kind !== 'line') return null;
+
+    const opts = (spec.options ?? {}) as Partial<FlowLayerOptions> & Record<string, unknown>;
+    const lines = normalizeFlowLines(opts['lines']);
+    const { min, max } = flowRange(lines);
+
+    // 样式来源优先级：图层 options > 节点 params 透传的 options.style > 默认值。
+    // （map 执行器会把节点上的样式参数复制进 options.style）
+    const style = resolveFlowStyle({
+      ...(opts['style'] as Record<string, unknown> | undefined),
+      ...opts,
+    });
+
+    const features: Feature[] = [];
+    // ── 坐标系对齐 ──
+    // 业务数据（GPS 采集）通常是 WGS84，高德底图是 GCJ-02 —— 直接画会偏约 600 米。
+    // 数据坐标系由图层 options.sourceCrs 声明（默认 wgs84），
+    // 目标坐标系由当前底图决定（高德 → gcj02，OSM → wgs84）。
+    const sourceCrs = parseCrs(opts['sourceCrs']) ?? DEFAULT_CRS;
+    const targetCrs = currentBase.id === 'gaode' ? 'gcj02' : 'wgs84';
+    const needsTransform = sourceCrs !== targetCrs;
+
+    for (const line of lines) {
+      const from = needsTransform ? transformPoint(line.from[0], line.from[1], sourceCrs, targetCrs) : line.from;
+      const to = needsTransform ? transformPoint(line.to[0], line.to[1], sourceCrs, targetCrs) : line.to;
+
+      // 弧线采样在经纬度空间做，再逐点投影到 EPSG:3857。
+      // （先投影再采样会因墨卡托拉伸导致弧线形状走样）
+      const arc = buildArcCoords(from, to, style.segments, style.curvature).map(
+        ([lon, lat]) => fromLonLat([lon, lat]),
+      );
+      const width = flowToWidth(line.value, min, max, style.minWidth, style.maxWidth);
+      const color =
+        style.fixedColor ?? flowColor(line.value, min, max, style.lowColor, style.highColor);
+
+      const arcFeature = new Feature({
+        geometry: new LineString(arc),
+      });
+      arcFeature.set('flow-width', width);
+      arcFeature.set('flow-color', color);
+      features.push(arcFeature);
+
+      if (!style.showDots) continue;
+
+      // 终点圆点 —— 弧线本身看不出方向，圆点标记「目的地」
+      const endFeature = new Feature({
+        geometry: new Point(fromLonLat(to)),
+      });
+      endFeature.set('flow-width', width);
+      endFeature.set('flow-color', color);
+      endFeature.set('flow-label', style.showLabels ? line.toName : '');
+      endFeature.set('flow-value', line.value);
+      features.push(endFeature);
+    }
+
+    const source = new VectorSource({ features });
+    return new VectorLayer({
+      source,
+      visible: spec.visible,
+      style: (feature) => {
+        const width = (feature.get('flow-width') as number) ?? 2;
+        const color = (feature.get('flow-color') as string) ?? '#ef4444';
+        const label = (feature.get('flow-label') as string) ?? '';
+        const geomType = feature.getGeometry()?.getType();
+
+        if (geomType === 'Point') {
+          return new Style({
+            image: new CircleStyle({
+              radius: Math.max(3, Math.min(8, width * 0.9)),
+              fill: new Fill({ color: withAlpha(color, style.opacity) }),
+              stroke: new Stroke({ color: '#ffffff', width: 1.5 }),
+            }),
+            text: label
+              ? new TextStyle({
+                  text: label,
+                  offsetY: -14,
+                  font: `600 ${style.labelSize}px system-ui, sans-serif`,
+                  fill: new Fill({ color: '#ffffff' }),
+                  stroke: new Stroke({ color: 'rgba(0,0,0,0.75)', width: 3 }),
+                })
+              : undefined,
+          });
+        }
+
+        // 弧线：外层白色描边 + 内层彩色，保证在深浅底图上都看得清
+        const main = new Style({
+          stroke: new Stroke({ color: withAlpha(color, style.opacity), width, lineCap: 'round' }),
+        });
+        if (!style.showOutline) return main;
+        return [
+          new Style({
+            stroke: new Stroke({
+              color: `rgba(255,255,255,${0.65 * style.opacity})`,
+              width: width + 2,
+            }),
+          }),
+          main,
+        ];
+      },
+    });
   }
 
   function removeLayerImpl(id: string) {
@@ -214,6 +367,17 @@ export function createMap(options: CreateMapOptions): ManagedMap {
     });
     map.getLayers().setAt(0, next);
     currentBase = { id, layer: next };
+
+    // 底图坐标系变了（高德 GCJ-02 ↔ OSM WGS84），
+    // 已挂载的矢量图层要按新目标坐标系重建要素 —— 否则线条会偏 600 米。
+    // 数据本身的坐标不变（sourceCrs 声明的），只是投影目标变了。
+    for (const [layerId, entry] of businessLayers) {
+      const rebuilt = tryBuildFlowLayer(entry.spec);
+      if (!rebuilt) continue;
+      map.removeLayer(entry.layer);
+      map.addLayer(rebuilt);
+      businessLayers.set(layerId, { layer: rebuilt, spec: entry.spec });
+    }
   }
 
   return {
@@ -252,4 +416,4 @@ export function createMap(options: CreateMapOptions): ManagedMap {
 }
 
 export { fromLonLat, toLonLat };
-export type { MapLayerSpec, MapCapabilities };
+export type { MapLayerSpec, MapCapabilities, FlowLayerOptions };

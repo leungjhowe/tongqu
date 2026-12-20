@@ -13,9 +13,19 @@ import {
   Eye,
   EyeOff,
   Send,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronRight,
+  AlertCircle,
+  LocateFixed,
+  GripVertical,
+  CircleHelp,
+  X,
 } from "lucide-react";
 import { MapPanel } from "@tongqu/ui";
-import { createMap, DEFAULT_CENTER, fromLonLat, type ManagedMap, type MapLayerSpec } from "@tongqu/gis-core";
+import { createMap, DEFAULT_CENTER, fromLonLat, toLonLat, resolveFlowStyle, type ManagedMap, type MapLayerSpec } from "@tongqu/gis-core";
+
+import "@/styles/resources.scss";
 
 /** WorkspaceProject 跳转过来时携带的节点上下文 */
 interface MapNodeContext {
@@ -29,8 +39,18 @@ interface MapNodeContext {
   zoom?: number;
 }
 
+function layerSwatch(layer: MapLayerSpec) {
+  if (layer.kind !== 'line') return { background: '#ef4444' };
+  const options = layer.options ?? {};
+  const style = resolveFlowStyle({ ...(options['style'] as Record<string, unknown> | undefined), ...options });
+  return {
+    background: style.fixedColor ?? `linear-gradient(90deg, ${style.lowColor}, ${style.highColor})`,
+    opacity: style.opacity,
+  };
+}
+
 /**
- * 地图预览页：演示 gis-core + OpenLayers 真实渲染能力。
+ * 地图预览页：使用 gis-core + OpenLayers 浏览与管理空间数据。
  *
  * - 默认底图：高德（中国大陆可访问）。
  * - 上传 GeoJSON 文件 → 解析 → 加为 Vector Layer。
@@ -63,6 +83,13 @@ export default function MapPage() {
   const [baseId, setBaseId] = useState<'osm' | 'gaode'>('gaode');
   const [isDragging, setIsDragging] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelWidth, setPanelWidth] = useState(300);
+  const [viewCenter, setViewCenter] = useState<number[] | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [mapAttempt, setMapAttempt] = useState(0);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const resizeRef = useRef<{ x: number; width: number } | null>(null);
 
   /** 把 layer 渲染到 OL Map — 注意要在 map 已 ready 后才调。 */
   const renderLayerToMap = useCallback((layer: MapLayerSpec, map: ManagedMap) => {
@@ -129,54 +156,58 @@ export default function MapPage() {
   useEffect(() => {
     const el = mapContainerElRef.current;
     if (!el || mapRef.current) return;
-    const map = createMap({ target: el, center: initialCenter, zoom: initialZoom });
+    let map: ManagedMap;
+    try {
+      map = createMap({ target: el, center: initialCenter, zoom: initialZoom });
+      setMapError(null);
+    } catch (e) {
+      console.warn('[MapPage] 地图初始化失败：', e);
+      setMapError('地图引擎未能启动。请重试，已有图层数据不会被修改。');
+      return;
+    }
 
-    if (!isFromWorkspace) {
-      // 独立预览页默认 demo 点（不算 layer）
-      map.addDemoPoint(113.74, 22.81, "东莞市政府");
-      map.addDemoPoint(113.7565, 22.5429, "深圳");
-      map.addDemoPoint(113.2644, 23.1291, "广州");
-    } else if (initialLayersRef.current.length > 0) {
-      // 重渲已有 layers
-      for (const l of initialLayersRef.current) {
+    if (isFromWorkspace && initialLayersRef.current.length > 0) {
+      for (const layer of initialLayersRef.current) {
         try {
-          renderLayerToMap(l, map);
+          renderLayerToMap(layer, map);
         } catch (e) {
           console.warn('[MapPage] 重渲 layer 失败：', e);
+          setUploadError('部分图层未能渲染，请返回工作流检查图层数据。');
         }
       }
     }
 
-    requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
       map.raw.updateSize();
-      const placeholder = el.querySelector(':scope > div');
-      if (placeholder) (placeholder as HTMLElement).style.display = 'none';
     });
-    map.raw.on("moveend", () => {
-      const v = map.raw.getView();
-      setZoom(Math.round(v.getZoom() ?? 12));
-    });
+    const updateView = () => {
+      const view = map.raw.getView();
+      setZoom(Math.round(view.getZoom() ?? 12));
+      const center = view.getCenter();
+      if (center) setViewCenter(toLonLat(center));
+    };
+    map.raw.on("moveend", updateView);
+    updateView();
+    const resizeObserver = new ResizeObserver(() => map.raw.updateSize());
+    resizeObserver.observe(el);
     const id = window.setInterval(() => {
       const cur = map.baseSourceId();
       setBaseId((prev) => (prev !== cur ? cur : prev));
     }, 500);
     mapRef.current = map;
-    (mapRef.current as ManagedMap & { _basePoll?: number })._basePoll = id;
     setReady(true);
 
     // strict mode 下 effect cleanup 是 dev-only 假 unmount：
     // 必须重设 mapRef 让二次 mount 能重新创建。
     return () => {
-      if ((mapRef.current as ManagedMap & { _basePoll?: number })._basePoll) {
-        clearInterval((mapRef.current as ManagedMap & { _basePoll?: number })._basePoll!);
-      }
-      mapRef.current?.destroy();
+      resizeObserver.disconnect();
+      cancelAnimationFrame(frame);
+      setReady(false);
+      clearInterval(id);
+      map.destroy();
       mapRef.current = null;
     };
-  }, [initialCenter, initialZoom, isFromWorkspace]);
-
-  // 上层 useEffect 是主路径。下面这个空 deps 的 cleanup 在 component 真正卸载时
-  // 保证清理（effect cleanup 已是幂等）。
+  }, [initialCenter, initialZoom, isFromWorkspace, mapAttempt, renderLayerToMap]);
 
   // ---- 控制条 ----
   const handleZoomIn = () =>
@@ -229,6 +260,7 @@ export default function MapPage() {
 
   // ---- 拖拽上传 ----
   const handleDragOver = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(true);
@@ -236,6 +268,7 @@ export default function MapPage() {
   const handleDragLeave = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
     setIsDragging(false);
   };
   const handleDrop = (e: React.DragEvent) => {
@@ -248,200 +281,63 @@ export default function MapPage() {
     else setUploadError("请拖入 .geojson 或 .json 文件");
   };
 
+  const visibleLayers = layers.filter(layer => layer.visible);
+  const clampPanel = (width: number) => Math.min(440, Math.max(240, Math.min(width, (workspaceRef.current?.clientWidth ?? 1000) - 320)));
+
   return (
-    <div
-      className="absolute inset-0 pt-20 flex"
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
-    >
-      <aside className="w-80 border-r border-border bg-card/40 backdrop-blur flex flex-col gap-3 p-4 overflow-y-auto">
-        {isFromWorkspace && ctx?.projectId && (
-          <Link
-            to={`/app/workspace/${ctx.projectId}`}
-            className="inline-flex items-center gap-1 text-caption text-muted-foreground hover:text-foreground transition-colors"
-            data-testid="map-back-to-workspace"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            返回工作流
-          </Link>
-        )}
-        <div className="flex items-center gap-2 text-h3">
-          <MapIcon className="w-5 h-5 text-primary" />
-          {isFromWorkspace && ctx?.nodeTitle ? ctx.nodeTitle : '地图视图'}
+    <main className="resource-map" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
+      <header className="resource-map__commandbar">
+        <div className="resource-map__context">
+          {isFromWorkspace && ctx?.projectId && <><Link to={`/app/workspace/${ctx.projectId}`} className="ui-icon-button" aria-label="返回工作流" title="返回工作流" data-testid="map-back-to-workspace"><ArrowLeft size={17} aria-hidden /></Link><ChevronRight size={14} aria-hidden className="resource-map__crumb" /></>}
+          <div className="resource-map__title-block"><h1>{isFromWorkspace && ctx?.nodeTitle ? ctx.nodeTitle : '地图'}</h1><p>{isFromWorkspace ? `工作流节点 · ${ctx?.nodeType ?? 'map'}` : '导入和管理空间数据'}</p></div>
         </div>
-        <p className="text-caption text-muted-foreground">
-          {isFromWorkspace
-            ? `来自工作流节点 ${ctx?.nodeType ?? 'map'}。上传 GeoJSON 后点击 同步到画布 即可挂回节点。`
-            : '基于 OpenLayers 10 + gis-core。OSM 不可达时自动回退到高德瓦片。'}
-        </p>
+        <div className="resource-map__commands">
+          <button type="button" className="ui-button ui-button--secondary" onClick={() => fileInputRef.current?.click()} disabled={!ready}><Upload size={16} aria-hidden />导入 GeoJSON</button>
+          {isFromWorkspace && <button type="button" onClick={handleSyncToCanvas} disabled={!ctx?.projectId || !ready} className="ui-button ui-button--primary" data-testid="map-sync-to-canvas"><Send size={15} aria-hidden />同步到画布<span className="resource-map__button-count">{layers.length}</span></button>}
+        </div>
+      </header>
 
-        {/* 上传区 */}
-        <div
-          className={`relative rounded-md border-2 border-dashed p-3 transition-colors ${
-            isDragging
-              ? 'border-primary bg-primary/10'
-              : 'border-border bg-background hover:border-primary/50'
-          }`}
-          data-testid="map-upload-zone"
-        >
-          <div className="flex items-center gap-2 text-caption text-muted-foreground mb-1">
-            <Upload className="w-3.5 h-3.5" />
-            拖入 .geojson / .json 文件，或
+      <div className="resource-map__workspace" ref={workspaceRef}>
+        <aside id="map-layer-panel" className={`resource-map__sidebar ${panelOpen ? '' : 'is-collapsed'}`} style={{ width: panelWidth }} aria-label="地图图层面板" inert={!panelOpen}>
+          <div className="resource-map__sidebar-heading"><h2>图层 <span>{layers.length}</span></h2><button type="button" className="ui-icon-button" onClick={() => setPanelOpen(false)} aria-label="收起图层面板" title="收起图层面板"><PanelLeftClose size={16} aria-hidden /></button></div>
+          <div className="resource-map__sidebar-body">
+            <div className={`resource-map__upload ${isDragging ? 'is-dragging' : ''}`} data-testid="map-upload-zone"><div><Upload size={16} strokeWidth={1.6} aria-hidden /><strong>导入空间文件</strong></div><p>GeoJSON · Feature / FeatureCollection</p><button type="button" disabled={!ready} className="ui-button ui-button--secondary ui-button--sm" onClick={() => fileInputRef.current?.click()} data-testid="map-upload-btn">浏览本地文件</button></div>
+            <div className="resource-map__section-heading"><h3>数据图层</h3><button type="button" className="ui-button ui-button--ghost ui-button--sm" disabled={!ready || layers.length === 0} onClick={handleFit} data-testid="map-fit-layers"><Maximize2 size={13} aria-hidden />缩放至全图</button></div>
+            {layers.length === 0 ? <div className="resource-map__empty" data-testid="map-no-layers"><LayersIcon size={25} strokeWidth={1.2} aria-hidden /><strong>{isFromWorkspace ? '节点暂未挂载图层' : '图层目录为空'}</strong><p>导入 GeoJSON 后，这里会列出实际数据与要素数量。</p></div> : <ul className="resource-map__layers">{layers.map(layer => <li key={layer.id} className={layer.visible ? '' : 'is-hidden'} data-testid={`map-layer-${layer.id}`}><span className={`resource-map__layer-symbol ${layer.kind === 'line' ? 'is-line' : ''}`} style={layer.visible ? layerSwatch(layer) : undefined} aria-hidden /><div className="resource-map__layer-info"><strong title={layer.name}>{layer.name}</strong><span>{layer.source.toUpperCase()}{typeof layer.options?.['featureCount'] === 'number' ? ` · ${layer.options['featureCount']} 个要素` : ''}{!layer.visible ? ' · 已隐藏' : ''}</span></div><div className="resource-map__layer-actions"><button type="button" onClick={() => handleToggleLayerVisibility(layer.id)} className="ui-icon-button" aria-label={`${layer.visible ? '隐藏' : '显示'}图层：${layer.name}`} title={layer.visible ? '隐藏图层' : '显示图层'} aria-pressed={layer.visible}>{layer.visible ? <Eye size={15} aria-hidden /> : <EyeOff size={15} aria-hidden />}</button><button type="button" onClick={() => handleRemoveLayer(layer.id)} className="ui-icon-button resource-danger" aria-label={`删除图层：${layer.name}`} title="删除图层" data-testid={`map-layer-remove-${layer.id}`}><Trash2 size={14} aria-hidden /></button></div></li>)}</ul>}
+            <div className="resource-map__section-heading"><h3>底图</h3><span className="ui-badge">{baseId === 'osm' ? 'WGS 84' : 'GCJ-02'}</span></div>
+            <div className="resource-map__basemap"><span className="resource-map__basemap-icon"><MapIcon size={21} strokeWidth={1.3} aria-hidden /></span><div><strong>{baseId === 'osm' ? 'OpenStreetMap' : '高德瓦片'}</strong><span>{baseId === 'osm' ? 'OSM 标准地图' : 'AutoNavi 标准地图'}</span></div><Eye size={15} aria-label="底图可见" /></div>
+            <button type="button" className="ui-button ui-button--secondary resource-map__base-switch" disabled={!ready} onClick={handleToggleBase}>切换为{baseId === 'osm' ? '高德底图' : 'OpenStreetMap'}</button>
           </div>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="text-body text-primary hover:text-primary-hover transition-colors underline underline-offset-2"
-            data-testid="map-upload-btn"
-          >
-            点击选择文件
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".geojson,.json,application/geo+json,application/json"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void handleFileUpload(f);
-              e.target.value = '';
-            }}
-          />
-          {uploadError && (
-            <div className="mt-2 text-caption text-red-500" data-testid="map-upload-error">
-              {uploadError}
-            </div>
-          )}
-        </div>
+          <div className="resource-map__sidebar-note"><CircleHelp size={15} aria-hidden /><p>{isFromWorkspace ? '编辑完成后同步到画布，图层数据将回传当前工作流节点。' : '导入文件仅在当前地图会话中使用。可通过工作流保存图层。'}</p></div>
+        </aside>
+        <div className={`resource-map__resizer ${panelOpen ? '' : 'is-collapsed'}`} role="separator" aria-label="调整图层面板宽度" aria-orientation="vertical" aria-valuenow={panelWidth} aria-valuemin={240} aria-valuemax={440} tabIndex={panelOpen ? 0 : -1}
+          onPointerDown={event => { resizeRef.current = { x: event.clientX, width: panelWidth }; event.currentTarget.setPointerCapture(event.pointerId); }}
+          onPointerMove={event => { if (resizeRef.current) setPanelWidth(clampPanel(resizeRef.current.width + event.clientX - resizeRef.current.x)); }}
+          onPointerUp={event => { resizeRef.current = null; event.currentTarget.releasePointerCapture(event.pointerId); }}
+          onPointerCancel={() => { resizeRef.current = null; }}
+          onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setPanelWidth(width => clampPanel(width + (event.key === 'ArrowRight' ? 16 : -16))); } }}><GripVertical size={12} aria-hidden /></div>
 
-        <div className="rounded-md border border-border bg-background p-3">
-          <div className="flex items-center justify-between text-caption text-muted-foreground mb-2">
-            <div className="flex items-center gap-2">
-              <LayersIcon className="w-3.5 h-3.5" />
-              图层 ({layers.length})
-            </div>
-            {layers.length > 0 && (
-              <button
-                type="button"
-                onClick={handleFit}
-                className="text-micro text-primary hover:text-primary-hover"
-                data-testid="map-fit-layers"
-              >
-                适应
-              </button>
-            )}
+        <section className="resource-map__canvas" aria-label="交互地图">
+          <MapPanel onMapContainer={onMapContainer} className="resource-map__panel" />
+          {(!ready || mapError) && <div className="resource-map__engine-status" role={mapError ? 'alert' : 'status'}><MapIcon size={27} strokeWidth={1.3} aria-hidden /><strong>{mapError ? '地图暂时无法打开' : '正在初始化地图…'}</strong><p>{mapError ?? '地图就绪后，即可导入空间数据并开始浏览。'}</p>{mapError && <button type="button" className="ui-button ui-button--secondary" onClick={() => { setMapError(null); setMapAttempt(value => value + 1); }}>重新加载地图</button>}</div>}
+          <div className="resource-map__canvas-topline">
+            {!panelOpen && <button type="button" className="ui-button ui-button--secondary resource-map__panel-toggle" aria-controls="map-layer-panel" aria-expanded={false} onClick={() => setPanelOpen(true)}><PanelLeftOpen size={16} aria-hidden />图层<span>{layers.length}</span></button>}
+            <div className="resource-map__view-label"><span className={ready ? 'is-ready' : ''} />{ready ? '实时视图' : '初始化中'}<span className="resource-map__view-divider" />{baseId === 'osm' ? 'OSM' : 'AMap'}</div>
           </div>
-          <ul className="space-y-1.5">
-            <li className="flex items-center gap-2 text-body">
-              <span className={`w-2 h-2 rounded-full ${baseId === 'osm' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              {baseId === 'osm' ? 'OpenStreetMap' : '高德瓦片 (AutoNavi)'}
-            </li>
-            {layers.length === 0 ? (
-              <li className="text-body text-muted-foreground italic" data-testid="map-no-layers">
-                {isFromWorkspace ? '节点暂未挂载图层' : '尚未上传 GeoJSON'}
-              </li>
-            ) : (
-              layers.map((layer) => (
-                <li
-                  key={layer.id}
-                  className="flex items-center gap-2 text-body group"
-                  data-testid={`map-layer-${layer.id}`}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      layer.visible ? 'bg-primary' : 'bg-muted-foreground/30'
-                    }`}
-                  />
-                  <span className={`flex-1 truncate ${layer.visible ? '' : 'line-through opacity-60'}`}>
-                    {layer.name}
-                  </span>
-                  {typeof layer.options?.['featureCount'] === 'number' && (
-                    <span className="text-micro text-muted-foreground">
-                      {layer.options['featureCount']} features
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleToggleLayerVisibility(layer.id)}
-                    className="opacity-0 group-hover:opacity-100 w-5 h-5 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary"
-                    title={layer.visible ? '隐藏' : '显示'}
-                  >
-                    {layer.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveLayer(layer.id)}
-                    className="opacity-0 group-hover:opacity-100 w-5 h-5 rounded flex items-center justify-center text-muted-foreground hover:text-red-500 hover:bg-secondary"
-                    title="删除"
-                    data-testid={`map-layer-remove-${layer.id}`}
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </li>
-              ))
-            )}
-          </ul>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleToggleBase}
-          className="rounded-md border border-border bg-background px-3 py-2 text-body hover:bg-card transition-colors"
-        >
-          切换底图：{baseId === 'osm' ? 'OSM' : '高德'} → {baseId === 'osm' ? '高德' : 'OSM'}
-        </button>
-
-        {isFromWorkspace && (
-          <button
-            type="button"
-            onClick={handleSyncToCanvas}
-            disabled={!ctx?.projectId}
-            className="rounded-md bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-40 px-3 py-2 text-body transition-colors inline-flex items-center justify-center gap-1.5"
-            data-testid="map-sync-to-canvas"
-          >
-            <Send className="w-3.5 h-3.5" />
-            同步到画布 ({layers.length})
-          </button>
-        )}
-
-        <div className="rounded-md border border-border bg-background p-3 text-caption text-muted-foreground">
-          <div>中心经纬度：{initialCenter[0].toFixed(2)}, {initialCenter[1].toFixed(2)}</div>
-          <div>缩放级别：{zoom}</div>
-          <div>状态：{ready ? '就绪' : '加载中…'}</div>
-        </div>
-
-        <div className="mt-auto text-caption text-muted-foreground">
-          {isFromWorkspace
-            ? '✅ GeoJSON 上传 + 数据回流已联通'
-            : '后续：GeoJSON / WMS / WFS / 节点连入图层。'}
-        </div>
-      </aside>
-
-      <main className="flex-1 relative">
-        <MapPanel title="东莞 · 地图视图" onMapContainer={onMapContainer} />
-
-        <div className="absolute top-3 right-3 flex flex-col gap-1 z-20">
-          <button type="button" onClick={handleZoomIn} className="w-9 h-9 rounded-md border border-border bg-card/90 backdrop-blur hover:bg-card flex items-center justify-center" title="放大">
-            <ZoomIn className="w-4 h-4" />
-          </button>
-          <button type="button" onClick={handleZoomOut} className="w-9 h-9 rounded-md border border-border bg-card/90 backdrop-blur hover:bg-card flex items-center justify-center" title="缩小">
-            <ZoomOut className="w-4 h-4" />
-          </button>
-          <button type="button" onClick={handleReset} className="w-9 h-9 rounded-md border border-border bg-card/90 backdrop-blur hover:bg-card flex items-center justify-center" title="回到东莞中心">
-            <Crosshair className="w-4 h-4" />
-          </button>
-          <button type="button" onClick={handleFit} className="w-9 h-9 rounded-md border border-border bg-card/90 backdrop-blur hover:bg-card flex items-center justify-center" title="适应所有图层">
-            <Maximize2 className="w-4 h-4" />
-          </button>
-        </div>
-
-        {isDragging && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center bg-primary/10 border-2 border-dashed border-primary rounded-lg pointer-events-none">
-            <div className="text-primary text-h2 font-medium">松开鼠标上传 GeoJSON</div>
+          {uploadError && <div className="resource-map__error resource-notice resource-notice--error" role="alert" data-testid="map-upload-error"><AlertCircle size={16} aria-hidden /><span>{uploadError}</span><button type="button" className="ui-icon-button" onClick={() => setUploadError(null)} aria-label="关闭地图错误提示"><X size={15} aria-hidden /></button></div>}
+          <div className="resource-map__zoom-controls" role="group" aria-label="地图视图控制">
+            <button type="button" onClick={handleZoomIn} disabled={!ready} aria-label="放大地图" title="放大地图"><ZoomIn size={18} aria-hidden /></button><button type="button" onClick={handleZoomOut} disabled={!ready} aria-label="缩小地图" title="缩小地图"><ZoomOut size={18} aria-hidden /></button><span /><button type="button" onClick={handleReset} disabled={!ready} aria-label="回到东莞中心" title="回到东莞中心"><Crosshair size={18} aria-hidden /></button><button type="button" onClick={handleFit} disabled={!ready || layers.length === 0} aria-label="适应所有图层" title="适应所有图层"><Maximize2 size={17} aria-hidden /></button>
           </div>
-        )}
-      </main>
-    </div>
+          {visibleLayers.length > 0 && <details className="resource-map__legend" open>
+            <summary><LayersIcon size={13} aria-hidden />图例<span>{visibleLayers.length}</span></summary>
+            <ul>{visibleLayers.map(layer => <li key={layer.id}><span className={layer.kind === 'line' ? 'is-line' : ''} style={layerSwatch(layer)} aria-hidden /><div><strong title={layer.name}>{layer.name}</strong><small>{layer.kind === 'line' ? '飞线 · 样式来自图层配置' : '空间要素'}</small></div></li>)}</ul>
+          </details>}
+          <div className="resource-map__attribution">{baseId === 'osm' ? '© OpenStreetMap contributors' : '© AutoNavi'}</div>
+          {isDragging && <div className="resource-map__drop-overlay"><Upload size={32} strokeWidth={1.4} aria-hidden /><strong>松开以导入 GeoJSON</strong><p>数据将作为新图层添加到当前地图</p></div>}
+        </section>
+      </div>
+      <footer className="resource-map__statusbar"><span><LocateFixed size={13} aria-hidden />中心 {viewCenter ? `${viewCenter[0].toFixed(5)}, ${viewCenter[1].toFixed(5)}` : '—'}<small>{baseId === 'osm' ? 'WGS 84' : 'GCJ-02'}</small></span><span>缩放 {zoom}<i />{visibleLayers.length} / {layers.length} 图层可见<i /><span className="resource-map__projection">EPSG:3857</span></span></footer>
+      <input ref={fileInputRef} type="file" accept=".geojson,.json,application/geo+json,application/json" hidden aria-label="选择 GeoJSON 文件" onChange={event => { const file = event.target.files?.[0]; if (file) void handleFileUpload(file); event.target.value = ''; }} />
+    </main>
   );
 }

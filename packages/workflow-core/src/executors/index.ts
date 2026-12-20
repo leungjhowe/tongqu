@@ -4,6 +4,9 @@ export { executeOutputNode } from './output';
 export { executeImageNode } from './image';
 export { executeFileNode } from './file';
 export { executeMapNode } from './map';
+// 飞线数据解析（纯函数：上游行数据 → 飞线 + 视野）
+export { extractFlowLines, coerceRows, computeFlowView } from './flowLines';
+export type { FlowLineData, LonLat } from './flowLines';
 export { executeConvertNode } from './convert';
 export { executeFilterNode } from './filter';
 export { executeAggregateNode } from './aggregate';
@@ -20,6 +23,8 @@ export { executeReportNode } from './report';
 export { executeTextGenNode } from './text-gen';
 export { executeImageAiNode } from './image-ai';
 export { executeSpatialAiNode } from './spatial-ai';
+export { parseQuery as parseSpatialAiQuery } from './spatial-ai';
+export type { SpatialAiQuery, SpatialAiOp } from './spatial-ai';
 export { executePredictNode } from './predict';
 // 视图节点（chart / table / 3d-viewer）
 export { executeViewNode } from './view';

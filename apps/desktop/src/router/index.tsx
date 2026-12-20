@@ -1,11 +1,16 @@
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { lazy } from "react";
 import { useAuthStore } from "@/stores/authStore";
-import Login from "@/pages/Login";
-import AppShell from "@/pages/AppShell";
-import AssetsPage from "@/pages/AssetsPage";
-import TemplatesPage from "@/pages/TemplatesPage";
-import MapPage from "@/pages/MapPage";
-import { DashboardHome, WorkspacePage, WorkspaceHost } from "@/components/shell";
+
+const Login = lazy(() => import("@/pages/Login"));
+const AppShell = lazy(() => import("@/pages/AppShell"));
+const AssetsPage = lazy(() => import("@/pages/AssetsPage"));
+const TemplatesPage = lazy(() => import("@/pages/TemplatesPage"));
+const MapPage = lazy(() => import("@/pages/MapPage"));
+const DashboardHome = lazy(() => import("@/components/shell/DashboardHome"));
+const WorkspacePage = lazy(() => import("@/components/shell/WorkspacePage"));
+const WorkspaceHost = lazy(() => import("@/components/shell/WorkspaceHost"));
+const LiteGraphPage = lazy(() => import("@/pages/LiteGraphPage"));
 
 /** 路由守卫：未登录跳 /login */
 export function ProtectedRoute({ children }: { children?: React.ReactNode }) {
@@ -30,6 +35,8 @@ export function AppRouter() {
           <Route path="home" element={<DashboardHome />} />
           <Route path="workspace" element={<WorkspacePage />} />
           <Route path="workspace/:id" element={<WorkspaceHost />} />
+          {/* litegraph 隔离原型：与现有 React Flow 画布并存，验证 pan 手感与节点可画性 */}
+          <Route path="lite/:id" element={<LiteGraphPage />} />
           <Route path="map" element={<MapPage />} />
           <Route path="assets" element={<AssetsPage />} />
           <Route path="templates" element={<TemplatesPage />} />

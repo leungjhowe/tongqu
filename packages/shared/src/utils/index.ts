@@ -9,3 +9,6 @@ export function delay(ms: number): Promise<void> {
 export function uid(prefix = 'id'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
 }
+
+// 坐标系转换（WGS84 ↔ GCJ-02）—— 纯函数，地图与工作流层共用
+export * from './crs';

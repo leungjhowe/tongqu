@@ -39,12 +39,12 @@ export const Panel = React.forwardRef<HTMLDivElement, PanelProps>(
     return (
       <div
         ref={ref}
-        className={cn('flex flex-col rounded-lg border border-border bg-card text-card-foreground', className)}
+        className={cn('ui-panel flex min-h-0 flex-col text-card-foreground', className)}
         {...props}
       >
         {(title || collapsible || actions) && (
-          <div className="flex items-center justify-between border-b border-border px-4 py-2">
-            <div className="text-h3 text-foreground">{title}</div>
+          <div className="flex min-h-12 items-center justify-between border-b border-border-soft px-4 py-3">
+            <div className="text-body-sm font-medium text-foreground">{title}</div>
             <div className="flex items-center gap-2">
               {actions}
               {collapsible && (
@@ -52,6 +52,7 @@ export const Panel = React.forwardRef<HTMLDivElement, PanelProps>(
                   variant="ghost"
                   size="sm"
                   onClick={toggle}
+                  aria-expanded={!collapsed}
                   aria-label={collapsed ? '展开' : '折叠'}
                   className="h-7 w-7 p-0"
                 >
@@ -63,7 +64,7 @@ export const Panel = React.forwardRef<HTMLDivElement, PanelProps>(
         )}
         <div
           className={cn(
-            'flex-1 overflow-auto p-4 transition-all duration-base',
+            'flex-1 min-h-0 overflow-auto p-4',
             collapsed && 'h-0 overflow-hidden p-0'
           )}
         >

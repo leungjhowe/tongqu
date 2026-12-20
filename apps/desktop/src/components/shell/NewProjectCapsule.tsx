@@ -1,4 +1,5 @@
-import { Plus } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
+import "@/styles/home.scss";
 
 interface NewProjectCapsuleProps {
   onClick: () => void;
@@ -6,14 +7,10 @@ interface NewProjectCapsuleProps {
 
 export default function NewProjectCapsule({ onClick }: NewProjectCapsuleProps) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title="新建项目"
-      className="group flex flex-col items-center justify-center gap-2 w-full h-[150px] rounded-lg border-2 border-dashed border-capsule-border-active/50 bg-transparent hover:border-solid hover:border-capsule-border-active hover:bg-capsule-bg/0.4 hover:scale-[1.02] transition-[transform,border-color,background-color] duration-base cursor-pointer"
-    >
-      <Plus className="w-7 h-7 text-primary group-hover:scale-110 transition-transform" aria-hidden />
-      <span className="text-body font-medium text-foreground">新建项目</span>
+    <button type="button" onClick={onClick} title="新建项目" className="tq-new-project-card">
+      <span className="tq-new-project-plus"><Plus size={23} strokeWidth={1.5} aria-hidden /></span>
+      <span><strong>新建项目</strong><span>从空白画布开始</span></span>
+      <ArrowUpRight size={17} aria-hidden />
     </button>
   );
 }

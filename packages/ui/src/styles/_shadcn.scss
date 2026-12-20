@@ -1,73 +1,56 @@
+/* Shared semantic tokens. Existing HSL utilities remain compatible. */
 :root {
-  /* ── 基础前景 / 背景 ─────────────────────────────────── */
-  --background: 220 32% 5.5%; /* surface-0 canvas  #0a0d13  luma  5.01% */
-  --foreground: 214 24% 95%; /*                    #eff2f5  luma 94.68% */
-
-  /* ── Surface 层次栈（相邻亮度差 >= 8pp）────────────────
-     旧方案 card vs background 对比度仅 1.10（卡片与画布分不开），
-     border vs background 仅 1.32（边框肉眼不可见）——「一片黑」的根因。
-     新栈总跨度 33.77pp（旧方案仅 10.74pp）。 */
-  --card: 220 30% 15.2%; /* surface-1 card     #1b2332  luma 13.46%  +8.44pp */
-  --card-foreground: 214 24% 95%;
-
-  --secondary: 220 28% 24.7%; /* surface-2 raised   #2d3951  luma 22.02%  +8.56pp */
-  --secondary-foreground: 214 24% 95%;
-
-  --popover: 220 26% 33.7%; /* surface-3 overlay  #404e6c  luma 30.29%  +8.27pp */
-  --popover-foreground: 214 24% 95%;
-
-  --muted: 220 28% 24.7%; /* 复用 surface-2 */
-  --muted-foreground: 217 16% 78%; /*                    #bec5d0  luma 76.93% */
-
-  --accent: 220 28% 24.7%; /* 复用 surface-2 */
-  --accent-foreground: 214 24% 95%;
-
-  /* surface-4：仅 chrome（分割线 / 滑块 / 骨架块），严禁承载文字
-     —— disabled 文字在其上对比度仅 1.84 */
-  --surface-float: 220 24% 42.8%; /* surface-4 chrome   #536487  luma 38.79%  +8.50pp */
-
-  /* 旧名保留为 --popover 别名（现状零引用；下个大版本可删） */
-  --surface-overlay: 220 26% 33.7%;
-
-  /* ── 主色（方向 B 交通青）───────────────────────────────
-     取自交通信号灯 / 道路导视牌色系。vs canvas 对比度 10.04
-     （旧工程蓝 #3c83f6 仅 5.34），在 surface-2 上仍有 5.97。
-     ⚠️ 白字在青底上仅 1.94 —— 主色按钮必须用 text-primary-foreground。 */
-  --primary: 192 88% 56%; /* #2ccaf2 */
-  --primary-foreground: 220 32% 5.5%; /* #0a0d13  对比度 10.04 */
-  --primary-hover: 192 88% 63%; /* #4ed2f4 */
-  --primary-press: 192 88% 50%; /* #0fc3f0 */
-  --ring: 192 88% 56%;
-
-  /* ── 系统状态色（仅用于系统状态，永不用于图表数据）──── */
-  --success: 142 71% 45%; /* #21c45d */
-  --success-fg: 220 32% 5.5%; /* 对比度 8.44 */
-  --warning: 38 92% 50%; /* #f59f0a */
-  --warning-fg: 220 32% 5.5%; /* 对比度 9.12 */
-  --info: 199 89% 60%; /* #3ebaf4 */
-  --info-fg: 220 32% 5.5%; /* 对比度 8.83 */
-  --destructive: 0 84% 60%; /* #ef4343 */
-  /* 深色！白字在红底上纯白也仅 3.78，永远过不了 4.5 —— 必须用深色前景 */
-  --destructive-foreground: 220 32% 5.5%; /* 对比度 5.14 */
-
-  /* ── 数据涨跌色（仅用于图表 / 数值，国内习惯涨红跌绿）──
-     与上面的状态色双轨隔离：不同 token 名 + 场景互斥
-     + 涨跌色永远配 ▲▼ 符号或 +/- 前缀。 */
-  --chart-up: 0 78% 62%; /* #ea5353  涨 */
-  --chart-down: 152 62% 48%; /* #2fc67f  跌 */
-  --chart-neutral: 218 14% 58%; /* #8590a3  平 */
-
-  /* ── 边框（vs canvas 对比度 1.84 / 2.40 / 3.59）────────── */
-  --border-soft: 220 26% 27%; /* #333f57  CR 1.84 */
-  --border: 220 24% 34%; /* #42506c  CR 2.40 */
-  --border-strong: 220 22% 45%; /* #5a6a8c  CR 3.59 */
-  --input: 220 24% 34%; /* = --border */
-
-  --ink-disabled: 218 14% 58%; /* #8590a3 */
-
-  --radius: 0.375rem; /* 6px（节点硬编码 rounded-xl / rounded-[11px]，不动） */
-
-  /* ── z-index 命名层（唯一数据源；SCSS $z-* 已删除）───── */
+  color-scheme: dark;
+  --background: 228 6% 10%;
+  --foreground: 220 9% 93%;
+  --card: 228 6% 12%;
+  --card-foreground: 220 9% 93%;
+  --secondary: 228 6% 17%;
+  --secondary-foreground: 220 9% 93%;
+  --popover: 228 6% 14%;
+  --popover-foreground: 220 9% 93%;
+  --muted: 228 6% 17%;
+  --muted-foreground: 225 5% 63%;
+  --accent: 228 6% 20%;
+  --accent-foreground: 220 9% 93%;
+  --surface-float: 228 5% 24%;
+  --surface-overlay: 228 6% 14%;
+  --primary: 166 43% 65%;
+  --primary-foreground: 228 6% 10%;
+  --primary-hover: 166 43% 73%;
+  --primary-press: 166 36% 56%;
+  --ring: 166 43% 65%;
+  --success: 150 56% 58%;
+  --success-fg: 228 6% 10%;
+  --warning: 38 85% 65%;
+  --warning-fg: 228 6% 10%;
+  --info: 202 74% 66%;
+  --info-fg: 228 6% 10%;
+  --destructive: 2 78% 69%;
+  --destructive-foreground: 228 6% 10%;
+  --chart-up: 4 73% 67%;
+  --chart-down: 154 53% 58%;
+  --chart-neutral: 217 15% 65%;
+  --border-soft: 228 5% 18%;
+  --border: 228 5% 23%;
+  --border-strong: 228 5% 34%;
+  --input: 228 5% 29%;
+  --ink-disabled: 225 4% 46%;
+  --radius: 8px;
+  --radius-panel: 10px;
+  --radius-dialog: 12px;
+  --app-header-height: 0px;
+  --app-sidebar-width: 216px;
+  --sidebar: 228 6% 8%;
+  --model-ground: 228 7% 13%;
+  --model-roof: 226 6% 25%;
+  --model-wall: 228 6% 19%;
+  --model-side: 228 6% 15%;
+  --motion-fast: 150ms;
+  --motion-base: 220ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-panel: 0 8px 32px hsl(220 35% 2% / .22);
+  --shadow-dialog: 0 24px 80px hsl(220 35% 2% / .42);
   --z-base: 0;
   --z-canvas: 1;
   --z-sticky: 10;
@@ -78,8 +61,52 @@
   --z-modal: 50;
   --z-toast: 60;
   --z-tooltip: 70;
+  --scrollbar-thumb: 225 6% 43% / .55;
+  --scrollbar-thumb-hover: 166 43% 65% / .7;
+}
 
-  /* ── 滚动条（变量值内带 alpha 是合法写法，_scrollbar.scss 用 hsl(var(--x)) 消费）── */
-  --scrollbar-thumb: 192 88% 56% / 0.4;
-  --scrollbar-thumb-hover: 192 88% 56% / 0.7;
+:root[data-theme='light'] {
+  color-scheme: light;
+  --sidebar: 225 10% 96%;
+  --model-ground: 225 12% 94%;
+  --model-roof: 225 10% 87%;
+  --model-wall: 225 9% 82%;
+  --model-side: 225 10% 88%;
+  --background: 220 12% 98%;
+  --foreground: 228 9% 16%;
+  --card: 0 0% 100%;
+  --card-foreground: 228 9% 16%;
+  --secondary: 225 10% 94%;
+  --secondary-foreground: 228 9% 16%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 228 9% 16%;
+  --muted: 225 10% 94%;
+  --muted-foreground: 225 6% 43%;
+  --accent: 225 10% 91%;
+  --accent-foreground: 228 9% 16%;
+  --surface-float: 225 10% 88%;
+  --surface-overlay: 0 0% 100%;
+  --primary: 167 61% 29%;
+  --primary-foreground: 190 20% 98%;
+  --primary-hover: 167 61% 24%;
+  --primary-press: 167 61% 20%;
+  --ring: 167 61% 29%;
+  --success: 151 67% 27%;
+  --success-fg: 150 20% 98%;
+  --warning: 32 92% 28%;
+  --warning-fg: 38 20% 98%;
+  --info: 202 80% 32%;
+  --info-fg: 202 20% 98%;
+  --destructive: 2 68% 43%;
+  --destructive-foreground: 2 20% 98%;
+  --chart-up: 4 65% 43%;
+  --chart-down: 154 60% 29%;
+  --chart-neutral: 217 16% 43%;
+  --border-soft: 225 10% 92%;
+  --border: 225 8% 87%;
+  --border-strong: 225 6% 72%;
+  --input: 225 8% 78%;
+  --ink-disabled: 218 10% 46%;
+  --shadow-panel: 0 8px 32px hsl(220 24% 25% / .07);
+  --shadow-dialog: 0 24px 80px hsl(220 24% 25% / .18);
 }

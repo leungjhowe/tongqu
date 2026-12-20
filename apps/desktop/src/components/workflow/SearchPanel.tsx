@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo, useId } from "react";
 import { Search, FileText } from "lucide-react";
 import type { WorkflowNode } from "@tongqu/workflow-core";
 
@@ -16,12 +16,13 @@ export default function SearchPanel({
 }: SearchPanelProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   // 自动聚焦搜索框
   useEffect(() => {
-    // 延迟一帧，等 flyout 动画展开
+    // 打开后聚焦搜索框
     const raf = requestAnimationFrame(() => {
       inputRef.current?.focus();
     });
@@ -34,7 +35,7 @@ export default function SearchPanel({
     if (!q) return nodes;
     return nodes.filter((n) => {
       const title = n.title.toLowerCase();
-      const content = (n.params.content as string | undefined)?.toLowerCase() ?? "";
+      const content = typeof n.params.content === "string" ? n.params.content.toLowerCase() : "";
       return title.includes(q) || content.includes(q);
     });
   }, [nodes, query]);
@@ -42,7 +43,7 @@ export default function SearchPanel({
   // query 变化时重置选中位置到首项
   useEffect(() => {
     setActiveIndex(0);
-  }, [query]);
+  }, [query, nodes.length]);
 
   // 滚动选中项到可视区
   useEffect(() => {
@@ -58,7 +59,7 @@ export default function SearchPanel({
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIndex((i) => Math.min(i + 1, filtered.length - 1));
+      setActiveIndex((i) => Math.max(0, Math.min(i + 1, filtered.length - 1)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActiveIndex((i) => Math.max(i - 1, 0));
@@ -74,24 +75,27 @@ export default function SearchPanel({
 
   return (
     <div
-      className="w-[280px] rounded-lg border border-border bg-card shadow-elevation-2 overflow-hidden"
+      className="workflow-flyout ui-panel w-[min(360px,calc(100vw-5rem))]"
       onKeyDown={handleKeyDown}
     >
       {/* 搜索输入 */}
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
+      <div className="workflow-flyout__header">
         <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
         <input
           ref={inputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="搜索节点..."
+          placeholder="搜索节点名称或内容…"
           aria-label="搜索节点"
-          className="flex-1 min-w-0 bg-transparent text-body text-foreground placeholder:text-muted-foreground/50 outline-none"
+          aria-controls={listId}
+          aria-activedescendant={filtered[activeIndex] ? `${listId}-${filtered[activeIndex].id}` : undefined}
+          aria-autocomplete="list"
+          className="flex-1 min-w-0 min-h-9 bg-transparent text-caption text-foreground placeholder:text-muted-foreground outline-none"
         />
         {query && (
           <button
             type="button"
-            onClick={() => setQuery("")}
+            onClick={() => { setQuery(""); inputRef.current?.focus(); }}
             className="text-micro text-muted-foreground hover:text-foreground px-1"
             aria-label="清空"
           >
@@ -103,16 +107,18 @@ export default function SearchPanel({
       {/* 结果列表 */}
       <div
         ref={listRef}
-        className="max-h-[400px] overflow-y-auto"
+        id={listId}
+        className="workflow-flyout__list"
         role="listbox"
+        aria-label="搜索结果"
       >
         {filtered.length === 0 ? (
           <div className="px-3 py-8 text-center text-micro text-muted-foreground">
-            {query ? "没有匹配的节点" : "暂无节点"}
+            {query ? "没有匹配的节点" : "添加节点后，可在这里快速定位"}
           </div>
         ) : (
           filtered.map((n, i) => {
-            const content = (n.params.content as string | undefined) ?? "";
+            const content = typeof n.params.content === "string" ? n.params.content : "";
             const preview =
               content.length > 50 ? content.slice(0, 50) + "…" : content;
             const isActive = i === activeIndex;
@@ -121,11 +127,13 @@ export default function SearchPanel({
                 key={n.id}
                 type="button"
                 role="option"
+                id={`${listId}-${n.id}`}
+                tabIndex={-1}
                 aria-selected={isActive}
                 onClick={() => choose(n.id)}
                 onMouseEnter={() => setActiveIndex(i)}
                 className={
-                  "w-full flex items-start gap-2.5 px-3 py-2.5 text-left transition-colors duration-fast " +
+                  "workflow-flyout__row " +
                   (isActive
                     ? "bg-secondary text-secondary-foreground"
                     : "text-foreground hover:bg-secondary/50")
@@ -134,19 +142,14 @@ export default function SearchPanel({
                 <FileText
                   className={
                     "w-3.5 h-3.5 mt-0.5 shrink-0 " +
-                    (isActive ? "text-secondary-foreground/70" : "text-muted-foreground")
+                    (isActive ? "text-foreground" : "text-muted-foreground")
                   }
                 />
                 <div className="flex-1 min-w-0">
-                  <div className="text-body truncate">{n.title}</div>
+                  <div className="text-caption font-medium truncate">{n.title}</div>
                   {preview && (
                     <div
-                      className={
-                        "text-micro truncate mt-0.5 " +
-                        (isActive
-                          ? "text-secondary-foreground/60"
-                          : "text-muted-foreground")
-                      }
+                      className="workflow-flyout__meta truncate mt-0.5"
                     >
                       {preview}
                     </div>
@@ -159,14 +162,14 @@ export default function SearchPanel({
       </div>
 
       {/* 底部快捷键提示 */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-t border-border text-micro text-muted-foreground/60">
+      <div className="workflow-flyout__footer">
         <span>{filtered.length} 个节点</span>
         <span className="flex items-center gap-1.5">
-          <kbd className="px-1 py-0.5 rounded border border-border/70 bg-secondary/50 text-[10px] leading-none">↑↓</kbd>
+          <kbd>↑↓</kbd>
           <span>选择</span>
-          <kbd className="px-1 py-0.5 rounded border border-border/70 bg-secondary/50 text-[10px] leading-none">↵</kbd>
+          <kbd>↵</kbd>
           <span>确认</span>
-          <kbd className="px-1 py-0.5 rounded border border-border/70 bg-secondary/50 text-[10px] leading-none">Esc</kbd>
+          <kbd>Esc</kbd>
           <span>关闭</span>
         </span>
       </div>

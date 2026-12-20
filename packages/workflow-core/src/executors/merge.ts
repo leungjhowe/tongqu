@@ -14,7 +14,17 @@ export async function executeMergeNode(
 ): Promise<unknown> {
   const mode = (node.params.mode as string) ?? 'array';
   // 收集所有上游 input（过滤掉 null/undefined 的孤立连接）
-  const sources = Object.values(inputs).filter((v) => v !== undefined && v !== null);
+  //
+  // 去重：execute.ts 的 collectInputs 在多上游时会把第一个上游同时写进
+  // `input` 和它自己的 nodeId key（后者供多输入节点按 ID 取值）。
+  // 直接 Object.values 会让第一个上游出现两次。
+  // 规则：inputs 里存在 `input` 之外的 key 时，`input` 视为别名跳过；
+  //       只有 `input` 一个 key 时（单上游）正常取用。
+  const keys = Object.keys(inputs);
+  const effectiveKeys = keys.length > 1 ? keys.filter((k) => k !== 'input') : keys;
+  const sources = effectiveKeys
+    .map((k) => inputs[k])
+    .filter((v) => v !== undefined && v !== null);
 
   if (mode === 'concat' && sources.every((s) => Array.isArray(s))) {
     return sources.flat();

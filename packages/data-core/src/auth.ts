@@ -6,6 +6,15 @@ import type { User } from './schema';
 const GUEST_PASSWORD_PLACEHOLDER = '!';
 const BCRYPT_COST = 10;
 
+/** Raw SQL adapters return column names, not Drizzle's camelCase model. */
+interface UserRow {
+  id: string;
+  username: string;
+  password_hash: string;
+  is_guest: number | boolean;
+  created_at: number | null;
+}
+
 export async function hashPassword(plain: string): Promise<string> {
   return bcrypt.hash(plain, BCRYPT_COST);
 }
@@ -16,12 +25,20 @@ export async function comparePassword(plain: string, hash: string): Promise<bool
 
 /** 按 username 查用户（不限 is_guest）。 */
 export async function findUserByUsername(username: string): Promise<User | null> {
-  const rows = await db.select<User>(
+  const rows = await db.select<UserRow>(
     `SELECT id, username, password_hash, is_guest, created_at
      FROM users WHERE username = ? LIMIT 1`,
     [username],
   );
-  return rows[0] ?? null;
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    username: row.username,
+    passwordHash: row.password_hash,
+    isGuest: row.is_guest === 1 || row.is_guest === true,
+    createdAt: row.created_at == null ? null : new Date(row.created_at),
+  };
 }
 
 /**

@@ -32,5 +32,9 @@
     "playwright": "^1.61.1",
     "sass": "^1.104.1",
     "unocss": "^0.62.4"
-  }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }
