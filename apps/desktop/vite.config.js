@@ -35,14 +35,14 @@ var relayProxyPlugin = function () { return ({
         server.middlewares.use(function (req, res, next) {
             var _a, _b;
             var pathname = new URL((_a = req.url) !== null && _a !== void 0 ? _a : "/", "http://localhost").pathname;
-            if (pathname !== "/__relay_models") {
-                if (pathname !== "/__relay_chat") {
-                    next();
-                    return;
-                }
+            if (pathname !== "/__relay_models" && pathname !== "/__relay_chat" && pathname !== "/__geo_boundary") {
+                next();
+                return;
             }
             var isModelsRequest = pathname === "/__relay_models";
-            if (req.method !== (isModelsRequest ? "GET" : "POST")) {
+            var isGeoBoundaryRequest = pathname === "/__geo_boundary";
+            var expectedMethod = isModelsRequest || isGeoBoundaryRequest ? "GET" : "POST";
+            if (req.method !== expectedMethod) {
                 res.statusCode = 405;
                 res.end("Method not allowed");
                 return;
@@ -70,9 +70,9 @@ var relayProxyPlugin = function () { return ({
             }
             var transport = target.protocol === "https:" ? https : http;
             var upstream = transport.request(target, {
-                method: isModelsRequest ? "GET" : "POST",
+                method: isModelsRequest || isGeoBoundaryRequest ? "GET" : "POST",
                 headers: __assign(__assign(__assign({}, (req.headers.authorization ? { authorization: req.headers.authorization } : {})), { accept: "application/json" }), (isModelsRequest ? {} : { "content-type": "application/json" })),
-                timeout: isModelsRequest ? 15000 : 120000,
+                timeout: isModelsRequest || isGeoBoundaryRequest ? 15000 : 120000,
             }, function (upstreamResponse) {
                 var _a;
                 res.statusCode = (_a = upstreamResponse.statusCode) !== null && _a !== void 0 ? _a : 502;
@@ -87,7 +87,7 @@ var relayProxyPlugin = function () { return ({
                     res.statusCode = 502;
                 res.end("Unable to reach relay");
             });
-            if (isModelsRequest) {
+            if (isModelsRequest || isGeoBoundaryRequest) {
                 upstream.end();
             }
             else {

@@ -93,14 +93,14 @@ describe('useNodeChat', () => {
   });
 
   describe('sendChat - 文本节点', () => {
-    it('用户消息入栈 + 草稿清空 + pending 加入', async () => {
+    it('用户消息入栈 + 草稿保留 + pending 加入', async () => {
       const node = makeNode({ id: 'n1', type: 'text' });
       const graphRef = { current: makeGraph([node]) } as MutableRefObject<WorkflowGraph>;
       const updateGraph = vi.fn();
       const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
 
       act(() => result.current.setDraft('n1', 'hi'));
-      let p!: Promise<void>;
+      let p!: Promise<boolean>;
       act(() => {
         p = result.current.sendChat('n1', 'hi');
       });
@@ -114,8 +114,8 @@ describe('useNodeChat', () => {
 
       // pending 移除
       expect(result.current.pendingNodeIds.has('n1')).toBe(false);
-      // 草稿清空
-      expect(result.current.nodeDrafts.get('n1')).toBe('');
+      // 草稿保留
+      expect(result.current.nodeDrafts.get('n1')).toBe('hi');
       // 请求成功时，用户 + AI 两条消息
       const msgs = result.current.nodeMessages.get('n1') ?? [];
       expect(msgs).toHaveLength(2);
@@ -388,7 +388,7 @@ describe('useNodeChat', () => {
 
       const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
 
-      let p!: Promise<void>;
+      let p!: Promise<boolean>;
       act(() => {
         p = result.current.sendChat('n1', 'q');
       });
@@ -424,7 +424,7 @@ describe('useNodeChat', () => {
 
       const { result } = renderHook(() => useNodeChat({ graphRef, updateGraph }));
 
-      let p!: Promise<void>;
+      let p!: Promise<boolean>;
       act(() => {
         p = result.current.sendChat('n1', 'q');
       });

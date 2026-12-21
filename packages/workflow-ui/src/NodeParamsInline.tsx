@@ -1,9 +1,40 @@
-import { memo, useCallback, useMemo, useState } from 'react';
-import { Plus, ChevronDown, ChevronRight, X, Trash2 } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { memo, useCallback, useMemo, useState, useRef, useLayoutEffect, type ReactNode } from 'react';
+import { Plus, ChevronDown, ChevronRight, ChevronUp, X, Trash2, Check } from 'lucide-react';
 import type { WorkflowNode } from '@tongqu/workflow-core';
 import { detectKind, formatValue, parseValue } from './paramCodec';
 import type { InlineHints } from './nodeFieldHints';
 
+
+function ParamOptions({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
+  useLayoutEffect(() => {
+    const trigger = anchor.current?.parentElement?.querySelector('button');
+    if (!trigger) return;
+    const update = () => {
+      const r = trigger.getBoundingClientRect();
+      const below = window.innerHeight - r.bottom - 12;
+      const height = Math.min(240, Math.max(below, r.top - 12));
+      setPosition({ left: Math.max(8, Math.min(r.left, window.innerWidth - Math.max(160, r.width) - 8)), top: below >= Math.min(240, r.top - 12) ? r.bottom + 5 : Math.max(8, r.top - height - 5), width: Math.max(160, r.width), maxHeight: height });
+    };
+    update();
+    const outside = (e: PointerEvent) => { if (!menu.current?.contains(e.target as Node) && !trigger.contains(e.target as Node)) onClose(); };
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); trigger.focus(); } };
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [onClose]);
+  return <><span ref={anchor} />{position && createPortal(<div ref={menu} data-workspace-overlay="true" role="listbox" aria-label={title} className="nodrag nowheel nopan rounded-lg border border-border/90 bg-popover p-1 text-popover-foreground shadow-elevation-2" style={{ position: 'fixed', zIndex: 'var(--z-dropdown, 40)', ...position, overflowY: 'auto', overscrollBehavior: 'contain' }} onWheel={e => e.stopPropagation()}>{children}</div>, document.body)}</>;
+}
 /**
  * 节点内联参数编辑器 —— ComfyUI 风格。
  *
@@ -97,6 +128,7 @@ function NodeParamsInlineImpl({
   const [newValue, setNewValue] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [openEnum, setOpenEnum] = useState<string | null>(null);
   /** 说明全文是否展开 */
   const [showHint, setShowHint] = useState(false);
 
@@ -130,7 +162,7 @@ function NodeParamsInlineImpl({
     const out: Array<{ key: string; value: unknown; hint?: InlineHints['fields'][number] }> = [];
     // 1) 专有字段（带枚举选项的）—— 总是显示
     for (const [key, hint] of hintByKey) {
-      if (hint.options) {
+      if (hint.options || hint.alwaysShow) {
         out.push({ key, value: params[key], hint });
       }
     }
@@ -145,7 +177,7 @@ function NodeParamsInlineImpl({
     // 3) 专有字段里没有枚举选项的（如 lonFields —— 自由文本）
     //    只有用户填了值才显示
     for (const [key, hint] of hintByKey) {
-      if (hint.options) continue;
+      if (hint.options || hint.alwaysShow) continue;
       if (hiddenKeys.has(key)) continue;
       const v = params[key];
       if (v === undefined || v === null || v === '') continue;
@@ -277,20 +309,46 @@ function NodeParamsInlineImpl({
                 >
                   {hint.title}
                 </label>
-                <select
-                  value={value === undefined || value === null ? '' : String(value)}
-                  onChange={(e) => setEnum(key, e.target.value)}
-                  className={`${NODRAG} flex-1 min-w-0 rounded border border-border bg-background px-1 py-0.5 text-[10px] outline-none focus:border-primary`}
-                  data-testid={`node-param-${key}`}
-                  aria-label={hint.title}
-                >
-                  <option value="">（未设置）</option>
-                  {hint.options.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <div className={`${NODRAG} relative flex-1 min-w-0`}>
+                  {/* 保留原生 select 作为表单/无障碍回退；视觉交互使用自绘菜单，避免系统 option 风格失控。 */}
+                  <select
+                    value={value === undefined || value === null ? '' : String(value)}
+                    onChange={(e) => setEnum(key, e.target.value)}
+                    className={`${NODRAG} sr-only`}
+                    data-testid={`node-param-${key}`}
+                    aria-label={hint.title}
+                    tabIndex={-1}
+                  >
+                    <option value="">（未设置）</option>
+                    {hint.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                  <button
+                    type="button"
+                    className={`${NODRAG} flex h-6 w-full items-center justify-between gap-1 rounded-md border border-border/80 bg-background/80 px-2 text-left text-[10px] text-foreground transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60`}
+                    aria-haspopup="listbox"
+                    aria-expanded={openEnum === key}
+                    aria-label={hint.title}
+                    onClick={() => setOpenEnum((current) => current === key ? null : key)}
+                  >
+                    <span className="min-w-0 truncate">
+                      {hint.options.find((o) => o.value === String(value ?? ''))?.label ?? '（未设置）'}
+                    </span>
+                    {openEnum === key ? <ChevronUp className="h-3 w-3 shrink-0 text-muted-foreground" /> : <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />}
+                  </button>
+                  {openEnum === key && (
+                    <ParamOptions title={hint.title} onClose={() => setOpenEnum(null)}>
+                      <button type="button" role="option" aria-selected={!value} className={`${NODRAG} flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[10px] text-muted-foreground hover:bg-secondary hover:text-foreground`} onClick={() => { setEnum(key, ''); setOpenEnum(null); }}>
+                        <span className="w-3">{!value && <Check className="h-3 w-3" />}</span>（未设置）
+                      </button>
+                      {hint.options.map((o) => {
+                        const selected = String(value ?? '') === o.value;
+                        return <button key={o.value} type="button" role="option" aria-selected={selected} className={`${NODRAG} flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[10px] text-foreground hover:bg-secondary`} onClick={() => { setEnum(key, o.value); setOpenEnum(null); }}>
+                          <span className="w-3 text-primary">{selected && <Check className="h-3 w-3" />}</span>{o.label}
+                        </button>;
+                      })}
+                    </ParamOptions>
+                  )}
+                </div>
               </div>
             );
           }

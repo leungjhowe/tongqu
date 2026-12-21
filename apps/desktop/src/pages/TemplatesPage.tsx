@@ -44,7 +44,7 @@ function regenerateGraphIds(graph: WorkflowGraph, projectName: string): Workflow
   };
 }
 
-export default function TemplatesPage() {
+export default function TemplatesPage({ embedded = false, onUsed }: { embedded?: boolean; onUsed?: () => void } = {}) {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const setActiveNav = useUIStore((s) => s.setActiveNav);
@@ -79,6 +79,7 @@ export default function TemplatesPage() {
       setActiveNav("workspace");
       // 通过 state 把初始图传给工作区页，避免 ID 冲突
       navigate(`/app/workspace/${project.id}`, { state: { initialGraph: graph } });
+      onUsed?.();
     } catch (e) {
       console.warn("[TemplatesPage] 创建项目失败：", e);
       setError("项目创建失败，模板未被修改。请检查本地存储后重试。");
@@ -88,7 +89,7 @@ export default function TemplatesPage() {
   };
 
   return (
-    <main className="ui-page resource-page">
+    <main className={`ui-page resource-page ${embedded ? "resource-page--drawer" : ""}`}>
       <div className="ui-page__inner">
         <header className="resource-page-header resource-page-header--templates">
           <div className="resource-page-header__copy"><h1>模板</h1><p className="resource-page-header__description">选择一个工作流模板，创建可独立编辑的项目</p></div>

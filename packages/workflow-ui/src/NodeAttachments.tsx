@@ -58,6 +58,8 @@ export interface NodeAttachmentProps {
 
 export interface NodeAttachmentsProps {
   activeNodeId: string | null;
+  portalRoot: HTMLElement | null;
+  portalVisible?: boolean;
   dragging?: boolean;
   children?: React.ReactNode;
   childrenAbove?: React.ReactNode;
@@ -70,6 +72,8 @@ export interface NodeAttachmentsProps {
  */
 export default function NodeAttachments({
   activeNodeId,
+  portalRoot,
+  portalVisible = true,
   dragging,
   children,
   childrenAbove,
@@ -141,7 +145,7 @@ export default function NodeAttachments({
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        const el = document.querySelector(`[data-id="${activeNodeId}"]`);
+        const el = portalRoot?.querySelector(`[data-id="${activeNodeId}"]`);
         if (!el) {
           // 节点 DOM 尚未挂载 / 已被移除 —— 短时自恢复轮询（上限 60 帧），
           // 之后交还给事件驱动，避免永久空转
@@ -158,7 +162,7 @@ export default function NodeAttachments({
 
     // 布局变化兜底：窗口尺寸 + 画布容器尺寸（store 不会变但屏幕坐标会变）
     window.addEventListener('resize', schedule);
-    const pane = document.querySelector('.react-flow__pane');
+    const pane = portalRoot?.querySelector('.react-flow__pane');
     const ro = pane ? new ResizeObserver(schedule) : null;
     if (pane && ro) ro.observe(pane);
 
@@ -171,23 +175,25 @@ export default function NodeAttachments({
       ro?.disconnect();
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [activeNodeId, storeApi, hasAbove]);
+  }, [activeNodeId, portalRoot, storeApi, hasAbove]);
 
-  if (!activeNodeId || !pos) return null;
+  if (!activeNodeId || !pos || !portalRoot) return null;
 
   return (
     <>
       {childrenAbove && abovePos && createPortal(
         <div
+          className="workspace-keepalive-portal workspace-keepalive-portal--above"
+          data-workspace-overlay="true"
           style={{
             position: 'fixed',
             left: abovePos.x,
             top: abovePos.y,
             transform: 'translate(-50%, -100%)',
             zIndex: 'var(--z-floating, 30)',
-            pointerEvents: dragging ? 'none' : 'auto',
+            pointerEvents: !portalVisible || dragging ? 'none' : 'auto',
             display: dragging ? 'none' : undefined,
-            visibility: visible ? 'visible' : 'hidden',
+            visibility: visible && portalVisible ? 'visible' : 'hidden',
           }}
         >
           <AttachmentContent key={`${activeNodeId}-above`}>{childrenAbove}</AttachmentContent>
@@ -197,16 +203,17 @@ export default function NodeAttachments({
       {createPortal(
         <div
           ref={wrapperRef}
-          className={className}
+          className={`workspace-keepalive-portal ${className ?? ''}`}
+          data-workspace-overlay="true"
           style={{
             position: 'fixed',
             left: pos.x,
             top: pos.y,
             transform: 'translate(-50%, 0)',
             zIndex: 'var(--z-floating, 30)',
-            pointerEvents: dragging ? 'none' : 'auto',
+            pointerEvents: !portalVisible || dragging ? 'none' : 'auto',
             display: dragging ? 'none' : undefined,
-            visibility: visible ? 'visible' : 'hidden',
+            visibility: visible && portalVisible ? 'visible' : 'hidden',
           }}
         >
           <AttachmentContent key={activeNodeId}>{children}</AttachmentContent>
@@ -412,6 +419,11 @@ function ModelPickerDropdown({
   // 边界：右边界
   if (left + totalW > window.innerWidth - 8) left = window.innerWidth - totalW - 8;
   if (left < 8) left = 8;
+  // 节点助手在工作台底部时，面板应向上展开，不能把供应商入口推到视口外。
+  const maxPanelHeight = Math.min(320, window.innerHeight - 16);
+  if (top + maxPanelHeight > window.innerHeight - 8) {
+    top = Math.max(8, screenPos.y - maxPanelHeight - 4);
+  }
 
   return createPortal(
     <div
@@ -567,6 +579,7 @@ export interface AIChatPanelProps {
   content: string;
   messages: NodeChatMessage[];
   draft?: string;
+  onDraftChange?: (text: string) => void;
   pending: boolean;
   /** 最近一次请求错误，仅显示为输入区的内联提示。 */
   error?: string;
@@ -580,6 +593,8 @@ export interface AIChatPanelProps {
 
 export function AIChatPanel({
   content,
+  draft: savedDraft,
+  onDraftChange,
   messages,
   pending,
   error,
@@ -595,7 +610,9 @@ export function AIChatPanel({
   const [attachments, setAttachments] = useState<Asset[]>([]);
   const triggerRef = useRef<HTMLButtonElement>(null);
   // 本地草稿 — 不直接绑定节点内容，发送后清空
-  const [draft, setDraft] = useState(() => content);
+  const [localDraft, setLocalDraft] = useState(() => content);
+  const draft = savedDraft ?? localDraft;
+  const setDraft = (text: string) => { setLocalDraft(text); onDraftChange?.(text); };
 
   // AssetPicker 资产列表 — 从 uiAssetStore 异步加载
   const [pickerAssets, setPickerAssets] = useState<Asset[]>([]);

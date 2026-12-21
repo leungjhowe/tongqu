@@ -298,6 +298,24 @@ describe('executeMapNode 飞线集成', () => {
     expect(lines).toHaveLength(3);
   });
 
+  it('上游是 GeoJSON 文本 → 生成可渲染的 GeoJSON 图层', async () => {
+    const geojson = JSON.stringify({
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature',
+        properties: { name: '越秀区' },
+        geometry: { type: 'Polygon', coordinates: [[[113.25, 23.15], [113.28, 23.15], [113.28, 23.12], [113.25, 23.12], [113.25, 23.15]]] },
+      }],
+    });
+    const result = await executeMapNode(mapNode, { input: geojson });
+    expect(result?.layers).toHaveLength(1);
+    expect(result?.layers[0]).toMatchObject({
+      kind: 'flow',
+      source: 'geojson',
+      options: { featureCount: 1, text: geojson },
+    });
+  });
+
   it('视野以数据为准（不留在 params 的北京）', async () => {
     const result = await executeMapNode(mapNode, { input: convertedRows });
     // 广州在 113.26 / 23.13，北京是 116.4 / 39.9

@@ -33,6 +33,7 @@ export interface FieldHint {
   description: string;
   /** 可选枚举（没有则为自由文本） */
   options?: FieldOption[];
+  alwaysShow?: boolean;
 }
 
 /** 字段提示（内联编辑器用的形状） */
@@ -45,6 +46,7 @@ export interface InlineHints {
     title: string;
     description: string;
     options?: FieldOption[];
+    alwaysShow?: boolean;
   }>;
   /**
    * 是否允许「添加参数」。默认 `true`。
@@ -195,10 +197,26 @@ const MAP_HINTS: NodeFieldHints = {
   ],
 };
 
+const MAP_DATA_HINTS: NodeFieldHints = {
+  summary:
+    '输入自然语言即可生成 GeoJSON。系统会自动补全输出格式、几何类型、坐标顺序和地图渲染约束；行政区名称、层级和范围以用户需求为准。',
+  fields: [
+    {
+      key: 'prompt',
+      title: '地图需求',
+      description:
+        '填写地点、行政区层级或空间对象，例如“显示某城市下一级行政区边界”。系统不会预设城市、区划名称或行政层级，模型必须按你的描述返回标准 GeoJSON。',
+      alwaysShow: true,
+    },
+  ],
+  allowAddParam: false,
+};
+
 /** 各节点类型的专属提示表 */
 const NODE_HINTS: Partial<Record<WorkflowNode['type'], NodeFieldHints>> = {
   convert: CONVERT_HINTS,
   map: MAP_HINTS,
+  'map-data': MAP_DATA_HINTS,
 };
 
 /**

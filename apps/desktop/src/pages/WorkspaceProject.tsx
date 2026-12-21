@@ -19,6 +19,7 @@ import {
   type WorkflowGraph,
   type WorkflowNode,
   type NodeExecutionStatus,
+  type NodeDataVersion,
 } from "@tongqu/workflow-core";
 import WorkflowToolbar from "@/components/workflow/WorkflowToolbar";
 import GlobalChatBar from "@/components/workflow/GlobalChatBar";
@@ -42,6 +43,8 @@ import { useCanvasDrop } from "@/hooks/useCanvasDrop";
 import { useMapSyncBack } from "@/hooks/useMapSyncBack";
 import { useWorkspaceTabsStore } from "@/stores/workspaceTabsStore";
 import { registerWorkspaceSaver } from "@/lib/workspaceSaveRegistry";
+import { buildMapMaximizeState } from "@/lib/mapMaximizeState";
+import { appendNodeVersion, createNodeVersion, supportsNodeVersions } from "@/lib/nodeVersionHistory";
 
 /* ------------------------------------------------------------------ */
 /*  内层组件 — 在 ReactFlowProvider 内，可使用 useReactFlow()          */
@@ -57,6 +60,7 @@ function WorkspaceCanvas(props: {
   pendingNodeIds: Set<string>;
   nodeStatuses: Record<string, NodeExecutionStatus>;
   nodeOutputs: Record<string, unknown>;
+  attachmentVisible: boolean;
   onNodeClick: (nodeId: string) => void;
   onNodeDoubleClick: (nodeId: string) => void;
   onPaneClick: () => void;
@@ -74,6 +78,7 @@ function WorkspaceCanvas(props: {
   }) => void;
   onDeleteEdge: (edgeId: string) => void;
   onUpdateNode: (nodeId: string, patch: Partial<WorkflowNode>) => void;
+  onRestoreNodeVersion: (nodeId: string, version: NodeDataVersion) => void;
   onDraftChange: (nodeId: string, text: string) => void;
   onSendChat: (nodeId: string, text: string, payload?: AIInputPayload) => Promise<void>;
   onAbort: () => void;
@@ -93,6 +98,7 @@ function WorkspaceCanvas(props: {
     pendingNodeIds,
     nodeStatuses,
     nodeOutputs,
+    attachmentVisible,
     onNodeClick,
     onNodeDoubleClick,
     onPaneClick,
@@ -104,6 +110,7 @@ function WorkspaceCanvas(props: {
     onConnect,
     onDeleteEdge,
     onUpdateNode,
+    onRestoreNodeVersion,
     onDraftChange,
     onSendChat,
     onAbort,
@@ -152,12 +159,14 @@ function WorkspaceCanvas(props: {
       onConnect={onConnect}
       onDeleteEdge={onDeleteEdge}
       onUpdateNode={onUpdateNode}
+      onRestoreNodeVersion={onRestoreNodeVersion}
       onDraftChange={onDraftChange}
       onSendChat={onSendChat}
       onMaximizeNode={onMaximizeNode}
       nodeStatuses={nodeStatuses}
       nodeOutputs={nodeOutputs}
       attachmentDragging={nodeDragging}
+      attachmentVisible={attachmentVisible}
       attachmentAbove={
         activeNodeId ? (() => {
           const activeNode = graph.nodes.find((n) => n.id === activeNodeId);
@@ -209,6 +218,8 @@ function WorkspaceCanvas(props: {
           const inputImage = upstreamCtx.images[0]?.src;
           return (
             <AIChatPanel
+              draft={nodeDrafts.get(activeNodeId)}
+              onDraftChange={(text) => onDraftChange(activeNodeId, text)}
               content={
                 (activeNode?.params.content as string | undefined) ?? ''
               }
@@ -232,7 +243,7 @@ function WorkspaceCanvas(props: {
 /* ------------------------------------------------------------------ */
 /*  外层页面组件                                                      */
 /* ------------------------------------------------------------------ */
-export default function WorkspaceProject({ projectId }: { projectId?: string } = {}) {
+export default function WorkspaceProject({ projectId, workspaceActive = true }: { projectId?: string; workspaceActive?: boolean } = {}) {
   const params = useParams<{ id: string }>();
   /**
    * projectId 优先取 prop —— 标签栏 keep-alive 时实例由 WorkspaceHost 渲染，
@@ -382,6 +393,7 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
     run: runWorkflow,
     clearStatuses: clearNodeStatuses,
     clearResult: clearExecutionResult,
+    restoreNodeOutput,
   } = useWorkflowExecution({ graphRef, projectId: id });
 
   /** 节点对话状态（hook — 抽到 useNodeChat） */
@@ -418,6 +430,72 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
     setActiveNodeId,
     focusNodeRef,
   });
+
+  const handleVersionedUpdateNode = useCallback((nodeId: string, patch: Partial<WorkflowNode>) => {
+    const current = graphRef.current.nodes.find((node) => node.id === nodeId);
+    if (!current || !supportsNodeVersions(current.type)) {
+      handleUpdateNode(nodeId, patch);
+      return;
+    }
+    const changesData = (patch.params && JSON.stringify(patch.params) !== JSON.stringify(current.params)) ||
+      (patch.title !== undefined && patch.title !== current.title);
+    if (!changesData) {
+      handleUpdateNode(nodeId, patch);
+      return;
+    }
+    const baseline = createNodeVersion(current, nodeDrafts.get(nodeId) ?? '', nodeOutputs[nodeId]);
+    updateGraph((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((node) => {
+        if (node.id !== nodeId) return node;
+        const withVersion = appendNodeVersion(node, baseline, true);
+        return { ...withVersion, ...patch };
+      }),
+    }));
+  }, [handleUpdateNode, nodeDrafts, nodeOutputs, updateGraph]);
+
+  const handleRestoreNodeVersion = useCallback((nodeId: string, version: NodeDataVersion) => {
+    updateGraph((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((node) => node.id === nodeId
+        ? { ...node, title: version.title, params: structuredClone(version.params) }
+        : node),
+    }));
+    handleDraftChange(nodeId, version.prompt);
+    restoreNodeOutput(nodeId, version.output);
+    clearNodeStatuses();
+    clearExecutionResult();
+  }, [updateGraph, handleDraftChange, restoreNodeOutput, clearNodeStatuses, clearExecutionResult]);
+
+  const handleSendChatWithVersions = useCallback(async (nodeId: string, text: string, payload?: AIInputPayload) => {
+    const before = graphRef.current.nodes.find((node) => node.id === nodeId);
+    const succeeded = await handleSendChat(nodeId, text, payload);
+    const after = graphRef.current.nodes.find((node) => node.id === nodeId);
+    if (!succeeded || !before || !after || !supportsNodeVersions(after.type)) return;
+    const nextVersion = createNodeVersion(after, text);
+    updateGraph((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((node) => node.id === nodeId ? appendNodeVersion(node, nextVersion) : node),
+    }));
+  }, [handleSendChat, updateGraph]);
+
+  // Map-data output is generated during workflow execution, so checkpoint its
+  // parameters, prompt and GeoJSON together for a genuinely restorable version.
+  useEffect(() => {
+    if (!executionResult) return;
+    const generated = graphRef.current.nodes.filter((node) => node.type === 'map-data' && executionResult.outputs[node.id] != null);
+    if (generated.length === 0) return;
+    const nextNodes = graphRef.current.nodes.map((node) => {
+        if (node.type !== 'map-data' || executionResult.outputs[node.id] == null) return node;
+        const upstreamPrompt = collectUpstreamContext(graphRef.current, node.id).texts.map((item) => item.content).join('\n');
+        const prompt = (typeof node.params.prompt === 'string' && node.params.prompt.trim()) || upstreamPrompt;
+        const version = createNodeVersion(node, prompt, executionResult.outputs[node.id]);
+        return appendNodeVersion(node, version);
+      });
+    if (nextNodes.some((node, index) => node !== graphRef.current.nodes[index])) {
+      updateGraph((prev) => ({ ...prev, nodes: prev.nodes.map((node) => nextNodes.find((next) => next.id === node.id) ?? node) }));
+    }
+  }, [executionResult, updateGraph, graphRef]);
   /** useNodeCRUD 抽走之后 deleteNode 签名从 `() => void` 改为 `(nodeId: string) => void`，
    * 这里适配原来的使用点（keydown useEffect 依赖 activeNodeId）。 */
   const handleDeleteNode = useCallback(() => {
@@ -465,19 +543,10 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
       if (!node) return;
       // 把节点当前 layers/center/zoom/title 透传到 MapPage
       navigate("/app/map", {
-        state: {
-          source: "workspace",
-          projectId: id,
-          nodeId: node.id,
-          nodeTitle: node.title,
-          nodeType: node.type,
-          layers: (node.params.layers as unknown[]) ?? [],
-          center: (node.params.center as [number, number] | undefined) ?? undefined,
-          zoom: (node.params.zoom as number | undefined) ?? undefined,
-        },
+        state: buildMapMaximizeState(node, nodeOutputs[nodeId], id),
       });
     },
-    [id, navigate],
+    [id, navigate, nodeOutputs],
   );
 
   // MapPage → WorkspaceProject 回流同步（暂存 + 自动应用）
@@ -534,6 +603,7 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
   // 键盘事件 — Delete 删除选中节点
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!location.pathname.startsWith('/app/workspace/')) return;
       if (id && useWorkspaceTabsStore.getState().activeId !== id) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && activeNodeId) {
         // 不要在有焦点于 input/textarea 时触发
@@ -545,7 +615,7 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeNodeId, handleDeleteNode, id]);
+  }, [activeNodeId, handleDeleteNode, id, location.pathname]);
 
   // 暴露 handleAddNode 到 window（dev/E2E 用，避开 hover flyout 的脆弱性）
   //
@@ -665,6 +735,7 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
             pendingNodeIds={pendingNodeIds}
             nodeStatuses={nodeStatuses}
             nodeOutputs={nodeOutputs}
+            attachmentVisible={workspaceActive}
             onNodeClick={handleNodeClick}
             onNodeDoubleClick={handleNodeDoubleClick}
             onPaneClick={handlePaneClick}
@@ -692,9 +763,10 @@ export default function WorkspaceProject({ projectId }: { projectId?: string } =
             onNodeDragStop={handleNodeDragStop}
             onConnect={handleConnect}
             onDeleteEdge={handleDeleteEdge}
-            onUpdateNode={handleUpdateNode}
+            onUpdateNode={handleVersionedUpdateNode}
+            onRestoreNodeVersion={handleRestoreNodeVersion}
             onDraftChange={handleDraftChange}
-            onSendChat={handleSendChat}
+            onSendChat={handleSendChatWithVersions}
             onAbort={handleAbort}
             screenToFlowPosRef={screenToFlowPosRef}
             focusNodeRef={focusNodeRef}

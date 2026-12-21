@@ -1,7 +1,7 @@
 import NodeHeading from '../NodeHeading';
 import { memo, useCallback } from 'react';
 import { Handle, Position, NodeResizeControl } from '@xyflow/react';
-import type { NodeExecutionStatus, WorkflowNode } from '@tongqu/workflow-core';
+import type { NodeExecutionStatus, WorkflowNode, NodeDataVersion } from '@tongqu/workflow-core';
 import { NodeStatusBadge, getNodeBorderClass } from '../NodeStatusBadge';
 import NodeParamsInline from '../NodeParamsInline';
 import type { InlineHints } from '../nodeFieldHints';
@@ -23,6 +23,8 @@ interface GenericNodeProps {
   onParamsChange: (params: Record<string, unknown>) => void;
   fieldHints?: InlineHints | null;
   crsWarning?: string | null;
+  versions?: NodeDataVersion[];
+  onRestoreVersion?: (version: NodeDataVersion) => void;
 }
 
 const MIN_SIZE = 200;
@@ -41,6 +43,8 @@ function GenericNodeImpl(props: GenericNodeProps) {
     onParamsChange,
     fieldHints,
     crsWarning,
+    versions,
+    onRestoreVersion,
   } = props;
   const nodeWidth = (params.width as number) ?? 325;
 
@@ -52,7 +56,7 @@ function GenericNodeImpl(props: GenericNodeProps) {
   return (
     <div className={`workflow-node group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${getNodeBorderClass(status, active, pending)}`} style={{ width: `${nodeWidth}px` }}>
       {pending && <div className="workflow-node__pending" role="status" aria-label="正在处理节点" />}
-      <NodeHeading title={title} type={type} detail={label} />
+      <NodeHeading title={title} type={type} detail={label} versions={versions} onRestoreVersion={onRestoreVersion} />
       <NodeStatusBadge status={status} />
       <NodeResizeControl position="top-left" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tl" /></NodeResizeControl>
       <NodeResizeControl position="top-right" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tr" /></NodeResizeControl>

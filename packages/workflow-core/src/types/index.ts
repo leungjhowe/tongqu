@@ -28,6 +28,18 @@ export interface WorkflowNode {
   position?: { x: number; y: number };
   inputs?: PortSpec[];
   outputs?: PortSpec[];
+  /** Persisted content/parameter snapshots. Display-only view nodes do not use this. */
+  versions?: NodeDataVersion[];
+}
+
+/** A restorable node state, including the prompt and generated output when present. */
+export interface NodeDataVersion {
+  id: string;
+  createdAt: number;
+  title: string;
+  params: Record<string, unknown>;
+  prompt: string;
+  output?: unknown;
 }
 
 export interface WorkflowEdge {

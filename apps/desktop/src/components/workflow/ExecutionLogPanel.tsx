@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ExecutionResult, WorkflowGraph } from '@tongqu/workflow-core';
-import { AlertCircle, AlertTriangle, Check, ChevronDown, ChevronUp, Info, ListChecks, X, Crosshair } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Check, ChevronDown, ChevronUp, Info, ListChecks, X, Crosshair, Copy, CheckCheck } from 'lucide-react';
 
 interface ExecutionLogPanelProps {
   result: ExecutionResult;
@@ -11,6 +11,7 @@ interface ExecutionLogPanelProps {
 
 export default function ExecutionLogPanel({ result, graph, onSelectNode, onClose }: ExecutionLogPanelProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [copiedNodeId, setCopiedNodeId] = useState<string | null>(null);
   const errors = result.logs.filter((log) => log.level === 'error').length;
   const warnings = result.logs.filter((log) => log.level === 'warn').length;
   const failedNodes = new Map<string, { title: string; type: string; messages: string[] }>();
@@ -24,6 +25,31 @@ export default function ExecutionLogPanel({ result, graph, onSelectNode, onClose
       messages: [...(previous?.messages ?? []), log.message.replace(/^[^:]+::[^:]+ 失败:\s*/, '')],
     });
   }
+  const copyFailure = async (nodeId: string, failure: { title: string; type: string; messages: string[] }) => {
+    const text = [
+      `${failure.title}（${failure.type} · ${nodeId}）`,
+      ...failure.messages,
+    ].join('\n');
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        textarea.remove();
+      }
+      setCopiedNodeId(nodeId);
+      window.setTimeout(() => setCopiedNodeId((current) => current === nodeId ? null : current), 1600);
+    } catch {
+      setCopiedNodeId(null);
+    }
+  };
   return (
     <aside className={`workflow-logs ${failedNodes.size ? 'workflow-logs--errors' : ''}`} aria-label={failedNodes.size ? '工作流异常' : '执行结果'} aria-live="polite">
       <div className="workflow-logs__header">
@@ -52,6 +78,15 @@ export default function ExecutionLogPanel({ result, graph, onSelectNode, onClose
                   <Crosshair aria-hidden />
                 </button>
               )}
+              <button
+                type="button"
+                className="ui-icon-button workflow-logs__copy"
+                aria-label={copiedNodeId === nodeId ? `已复制错误信息：${failure.title}` : `复制错误信息：${failure.title}`}
+                title={copiedNodeId === nodeId ? '已复制' : '复制错误信息'}
+                onClick={() => void copyFailure(nodeId, failure)}
+              >
+                {copiedNodeId === nodeId ? <CheckCheck aria-hidden /> : <Copy aria-hidden />}
+              </button>
             </div>
             {failure.messages.map((message, index) => <p key={`${nodeId}-${index}`} className="workflow-logs__failure-message">{message}</p>)}
           </article>

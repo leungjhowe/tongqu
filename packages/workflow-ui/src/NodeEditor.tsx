@@ -67,20 +67,6 @@ function serializeEditable(root: HTMLElement): string {
   return blocks.join('\n').trim();
 }
 
-function TextSkeleton({ nodeWidth }: { nodeWidth: number }) {
-  const h = nodeWidth * 0.05;
-  return (
-    <div className="flex flex-col gap-2.5" style={{ padding: `${nodeWidth * 0.14}px` }}>
-      <div className="animate-pulse rounded-md bg-muted-foreground/30" style={{ height: `${h}px`, width: '70%' }} />
-      <div className="animate-pulse rounded-md bg-muted-foreground/30" style={{ height: `${h}px`, width: '95%', animationDelay: '120ms' }} />
-      <div className="animate-pulse rounded-md bg-muted-foreground/30" style={{ height: `${h}px`, width: '80%', animationDelay: '240ms' }} />
-      <div className="animate-pulse rounded-md bg-muted-foreground/30" style={{ height: `${h}px`, width: '88%', animationDelay: '360ms' }} />
-      <div className="animate-pulse rounded-md bg-muted-foreground/30" style={{ height: `${h}px`, width: '60%', animationDelay: '480ms' }} />
-      <div className="animate-pulse rounded-md bg-muted-foreground/30" style={{ height: `${h}px`, width: '75%', animationDelay: '600ms' }} />
-    </div>
-  );
-}
-
 const MIN_SIZE = 200;
 const MAX_SIZE = 800;
 
@@ -187,11 +173,11 @@ function NodeEditorImpl(props: NodeEditorProps) {
 
   return (
     <div
-      className={`workflow-node group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${getNodeBorderClass(status, active, pending)}`}
+      className={`workflow-node group relative aspect-square bg-card text-card-foreground rounded-xl border transition-all duration-base ${pending ? 'workflow-node--pending' : ''} ${getNodeBorderClass(status, active, pending)}`}
       style={{ width: `${nodeWidth}px` }}
+      aria-busy={pending}
     >
-      {pending && <div className="workflow-node__pending" role="status" aria-label="正在处理节点" />}
-      <NodeHeading title={title} type={type} />
+      <NodeHeading title={title} type={type} versions={props.versions} onRestoreVersion={props.onRestoreVersion} />
       <NodeStatusBadge status={status} />
       <NodeResizeControl position="top-left" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tl" /></NodeResizeControl>
       <NodeResizeControl position="top-right" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tr" /></NodeResizeControl>
@@ -216,8 +202,6 @@ function NodeEditorImpl(props: NodeEditorProps) {
             style={{ fontSize: `${fontSize}px`, lineHeight: '1.6', color: 'hsl(var(--foreground))' }}
             dangerouslySetInnerHTML={{ __html: editHtml }}
           />
-        ) : pending ? (
-          <TextSkeleton nodeWidth={nodeWidth} />
         ) : content.trim() ? (
           <div
             className={`pointer-events-none overflow-hidden text-left ${isLongText ? 'self-start' : ''}`}
@@ -229,6 +213,12 @@ function NodeEditorImpl(props: NodeEditorProps) {
           <p className="pointer-events-none" style={{ fontSize: `${nodeWidth * BASE_FONT_RATIO}px`, lineHeight: '1.5', color: 'hsl(var(--muted-foreground) / 0.5)', fontStyle: 'italic' }}>空</p>
         )}
       </div>
+      {pending && (
+        <div className="workflow-node__generating" role="status" aria-label="正在生成文本内容">
+          <span className="workflow-node__generating-indicator" aria-hidden="true" />
+          <span>正在生成</span>
+        </div>
+      )}
     </div>
   );
 }

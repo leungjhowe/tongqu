@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useMatch } from "react-router-dom";
 import WorkspaceProject from "@/pages/WorkspaceProject";
 import { FilePlus2 } from "lucide-react";
 import WorkspaceTabBar from "./WorkspaceTabBar";
@@ -30,7 +30,7 @@ import { getProjectById, type Project } from "@tongqu/data-core";
  * 这样刷新页面 / 分享链接 / 浏览器前进后退都还能定位到同一个工作流。
  */
 export default function WorkspaceHost() {
-  const { id: routeId } = useParams<{ id: string }>();
+  const routeId = useMatch("/app/workspace/:id")?.params.id;
   const location = useLocation();
   const navigate = useNavigate();
   const initialPrompt = (location.state as { initialPrompt?: unknown } | null)?.initialPrompt;
@@ -68,7 +68,7 @@ export default function WorkspaceHost() {
 
   /** 激活标签 → URL 同步（保持刷新后能定位） */
   useEffect(() => {
-    if (!activeId || activeId === routeId) return;
+    if (!routeId || location.pathname === "/app/workspace" || !activeId || activeId === routeId) return;
     navigate(`/app/workspace/${activeId}`, {
       replace: true,
       state: typeof initialPrompt === "string" && initialPrompt.trim()
@@ -76,7 +76,7 @@ export default function WorkspaceHost() {
         : undefined,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId, initialPrompt]);
+  }, [activeId, initialPrompt, routeId, location.pathname]);
 
   return (
     <div className="h-full w-full flex flex-col min-h-0 bg-background">
@@ -100,7 +100,7 @@ export default function WorkspaceHost() {
               // 后台实例移出无障碍树（放在属性上，不能放进 style 对象）
               aria-hidden={!isActive}
             >
-              <WorkspaceProject projectId={tab.projectId} />
+              <WorkspaceProject projectId={tab.projectId} workspaceActive={isActive} />
             </div>
           );
         })}

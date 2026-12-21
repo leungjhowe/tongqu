@@ -2,7 +2,7 @@ import NodeHeading from '../NodeHeading';
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Handle, Position, NodeResizeControl } from '@xyflow/react';
 import { Maximize2, Map as MapIcon } from 'lucide-react';
-import type { NodeExecutionStatus } from '@tongqu/workflow-core';
+import type { NodeExecutionStatus, NodeDataVersion } from '@tongqu/workflow-core';
 import { NodeStatusBadge, getNodeBorderClass } from '../NodeStatusBadge';
 import {
   resolveMapContent,
@@ -52,6 +52,8 @@ interface MapNodeProps {
   onParamsChange?: (params: Record<string, unknown>) => void;
   fieldHints?: InlineHints | null;
   crsWarning?: string | null;
+  versions?: NodeDataVersion[];
+  onRestoreVersion?: (version: NodeDataVersion) => void;
 }
 
 const MIN_SIZE = 200;
@@ -261,13 +263,13 @@ function MapNodeImpl(props: MapNodeProps) {
       style={{ width: `${nodeWidth}px` }}
     >
       {pending && <div className="workflow-node__pending" role="status" aria-label="正在处理节点" />}
-      <NodeHeading title={props.title} type="map" />
+      <NodeHeading title={props.title} type="map" versions={props.versions} onRestoreVersion={props.onRestoreVersion} />
       <NodeStatusBadge status={status} />
       <NodeResizeControl position="top-left" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tl" /></NodeResizeControl>
       <NodeResizeControl position="top-right" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="tr" /></NodeResizeControl>
       <NodeResizeControl position="bottom-left" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="bl" /></NodeResizeControl>
       <NodeResizeControl position="bottom-right" minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio onResize={handleResize} className="!bg-transparent !border-0"><div className="node-resize-handle" data-corner="br" /></NodeResizeControl>
-      <Handle type="source" position={Position.Right} id="r" className="node-handle-area node-handle-area-right"><div className="node-handle-plus node-handle-plus-right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14" /><path d="M5 12h14" /></svg></div></Handle>
+      {/* map is a terminal display node; it accepts input but does not expose output */}
       <Handle type="target" position={Position.Left} id="l" className="!w-0 !h-0 !min-w-0 !min-h-0 !bg-transparent !border-0 !opacity-0 !pointer-events-none" />
       {/* 放大按钮 — hover/active 时浮现，点击触发 onMaximize */}
       {onMaximize && (
@@ -318,21 +320,21 @@ function MapNodeImpl(props: MapNodeProps) {
           </div>
         )}
 
-        {/* 参数面板 —— 常驻显示（顶部条，地图下方仍可见） */}
-        {onParamsChange && (
-          <div
-            className="absolute inset-x-0 top-0 z-20 flex flex-col bg-card px-2.5 pt-2 pb-1.5 max-h-[62%] overflow-hidden rounded-b-[11px]"
-            data-testid="map-node-params"
-          >
-            <NodeParamsInline
-              node={{ id: '', type: 'map', title: '', params }}
-              onChange={onParamsChange}
-              hints={fieldHints}
-              crsWarning={crsWarning}
-            />
-          </div>
-        )}
       </div>
+      {/* 浮层必须在地图容器外，否则会被地图的 overflow-hidden 裁掉。 */}
+      {active && onParamsChange && (
+        <div
+          className="workflow-node__params-popover nodrag absolute bottom-[calc(100%+10px)] left-1/2 z-[80] flex w-[min(360px,calc(100vw-32px))] max-h-[min(420px,70vh)] -translate-x-1/2 flex-col overflow-visible rounded-xl border border-border/80 bg-card/98 p-3 shadow-elevation-2 backdrop-blur-xl"
+          data-testid="map-node-params"
+        >
+          <NodeParamsInline
+            node={{ id: '', type: 'map', title: '', params }}
+            onChange={onParamsChange}
+            hints={fieldHints}
+            crsWarning={crsWarning}
+          />
+        </div>
+      )}
     </div>
   );
 }

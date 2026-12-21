@@ -71,7 +71,13 @@ function getNodeDefaults(
     case 'map-data':
       return {
         title: '地图数据',
-        params: { layers: [], center: [116.4, 39.9], zoom: 10, ...base },
+        params: {
+          layers: [],
+          center: [116.4, 39.9],
+          zoom: 10,
+          prompt: '',
+          ...base,
+        },
       };
 
     // executors/sensor.ts：读 scenario / count / intervalMs

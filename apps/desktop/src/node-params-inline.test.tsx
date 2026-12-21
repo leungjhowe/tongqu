@@ -10,7 +10,7 @@
  * 这类「渲染位置」的问题单靠代码 review 看不出来 —— 必须真的渲染出来看。
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { NodeParamsInline } from '@tongqu/workflow-ui';
 import type { WorkflowNode } from '@tongqu/workflow-core';
 
@@ -487,5 +487,18 @@ describe('NodeParamsInline — 控件不抢节点拖拽手势', () => {
     const row = screen.getByTestId('node-param-row-color');
     expect(row.classList.contains('nodrag')).toBe(false);
     expect(row.querySelector('label')?.classList.contains('nodrag')).toBe(false);
+  });
+});
+
+describe('参数菜单浮层', () => {
+  it('选项脱离参数容器，选择后更新参数并关闭', () => {
+    const { container, onChange } = setup({ from: 'csv' }, HINTS);
+    fireEvent.click(screen.getByRole('button', { name: '源格式' }));
+    const menu = screen.getByRole('listbox', { name: '源格式' });
+    expect(container.contains(menu)).toBe(false);
+    expect(menu.style.position).toBe('fixed');
+    fireEvent.click(within(menu).getByRole('option', { name: 'JSON' }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ from: 'json' }));
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 });

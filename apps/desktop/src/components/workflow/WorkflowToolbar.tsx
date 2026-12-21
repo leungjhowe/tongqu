@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import TemplatesPage from "@/pages/TemplatesPage";
 import { useState, useRef, useEffect, useId } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -31,6 +33,7 @@ import {
   Braces,
   Box,
   Copy,
+  X,
 } from "lucide-react";
 import type { WorkflowNode } from "@tongqu/workflow-core";
 import SearchPanel from "./SearchPanel";
@@ -234,6 +237,7 @@ export default function WorkflowToolbar({
 }: WorkflowToolbarProps) {
   const navigate = useNavigate();
   const [open, setOpen] = useState<string | null>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const close = () => setOpen(null);
   const menu = (name: string) => ({ active: open === name, onOpen: () => setOpen(name), onClose: close });
   return (
@@ -250,7 +254,12 @@ export default function WorkflowToolbar({
       </ToolItem>
       <div className="workflow-tool-dock__divider" aria-hidden />
       <ToolItem icon={Archive} label="打开资产库" onAction={() => navigate("/app/assets")} />
-      <ToolItem icon={Layout} label="浏览工作流模板" onAction={() => navigate("/app/templates")} />
+      <ToolItem icon={Layout} label="浏览工作流模板" onAction={() => { close(); setTemplatesOpen(true); }} />
+      {templatesOpen && createPortal(
+        <aside className="workflow-template-drawer" data-workspace-overlay="true" aria-label="选择工作流模板" onKeyDown={event => { if (event.key === "Escape") setTemplatesOpen(false); }}>
+          <header className="workflow-template-drawer__header"><div><strong>工作流模板</strong><p>选择模板，新建独立工作流</p></div><button type="button" className="ui-icon-button" aria-label="关闭模板面板" onClick={() => setTemplatesOpen(false)}><X size={16} /></button></header>
+          <div className="workflow-template-drawer__body"><TemplatesPage embedded onUsed={() => setTemplatesOpen(false)} /></div>
+        </aside>, document.body)}
       <ToolItem icon={Download} label="导出工作流" {...menu("export")}>
         <ExportFlyout graphName={graphName} onExport={(format) => { onExport?.(format); close(); }} />
       </ToolItem>

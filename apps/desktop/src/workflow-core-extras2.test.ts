@@ -5,6 +5,7 @@ import {
   executeOutputNode,
   executeViewNode,
   executeMapNode,
+  executeMapDataNode,
   executeFileNode,
   executeDataNode,
   executeExportFileNode,
@@ -109,6 +110,113 @@ describe('executeMapNode', () => {
     expect(result?.center).toEqual([113.74, 22.81]);
     expect(result?.zoom).toBe(14);
     expect(result?.layers).toHaveLength(1);
+  });
+});
+
+describe('executeMapDataNode', () => {
+  const node = makeNode({ type: 'map-data', title: '广州行政区划', params: {} });
+
+  it('自然语言输入 → 调用模型并生成 GeoJSON 图层', async () => {
+    const geojson = JSON.stringify({
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature',
+        properties: { name: '越秀区' },
+        geometry: { type: 'Polygon', coordinates: [[[113.25, 23.15], [113.28, 23.15], [113.28, 23.12], [113.25, 23.12], [113.25, 23.15]]] },
+      }],
+    });
+    const complete = vi.fn().mockResolvedValue({ content: geojson });
+    const result = await executeMapDataNode(node, { input: '给我广州市下一级行政区边界' }, { lm: { complete } });
+
+    expect(complete).toHaveBeenCalledOnce();
+    expect(complete.mock.calls[0][0].temperature).toBe(0);
+    expect(result.layers[0].source).toBe('geojson');
+    expect(result.layers[0].options?.featureCount).toBe(1);
+    expect(result.center[0]).toBeCloseTo(113.265, 6);
+    expect(result.center[1]).toBeCloseTo(23.135, 6);
+  });
+
+  it('模型没有返回合法 GeoJSON → 抛出可读错误', async () => {
+    const complete = vi.fn().mockResolvedValue({ content: '我建议你使用广州市行政区划数据。' });
+    await expect(
+      executeMapDataNode(node, { input: '给我广州市下一级行政区边界' }, { lm: { complete } }),
+    ).rejects.toThrow('未返回合法 GeoJSON');
+  });
+
+  it('模型在 GeoJSON 前后带思考和解释文字 → 仍能提取完整对象', async () => {
+    const geojson = JSON.stringify({
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [113.26, 23.13] } }],
+    });
+    const complete = vi.fn().mockResolvedValue({
+      content: `<think>整理数据</think>下面是结果：${geojson}\n以上是 GeoJSON。`,
+    });
+    const result = await executeMapDataNode(node, { input: '显示广州' }, { lm: { complete } });
+    expect(result.layers[0].options?.featureCount).toBe(1);
+  });
+
+  it('模型主动拒绝生成边界 → 暴露拒绝原因', async () => {
+    const complete = vi.fn().mockResolvedValue({
+      content: '{"error":"没有可靠的边界数据源"}',
+    });
+    await expect(
+      executeMapDataNode(node, { input: '生成某地行政区边界' }, { lm: { complete } }),
+    ).rejects.toThrow('模型拒绝生成边界：没有可靠的边界数据源');
+  });
+
+  it('文本节点连入地图数据节点 → system prompt 带有连线关系上下文', async () => {
+    const geojson = JSON.stringify({
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [113.26, 23.13] } }],
+    });
+    const complete = vi.fn().mockResolvedValue({ content: geojson });
+    const textNode = makeNode({ id: 'text-1', type: 'text', title: '地图需求', params: { content: '显示某地范围' } });
+    const mapDataNode = makeNode({ id: 'map-data-1', type: 'map-data', title: '地图数据', params: {} });
+    const graph = {
+      id: 'graph-1',
+      name: 'relation',
+      nodes: [textNode, mapDataNode],
+      edges: [{ id: 'edge-1', source: textNode.id, target: mapDataNode.id }],
+    };
+    await import('@tongqu/workflow-core').then(({ execute }) => execute({
+      graph,
+      inputs: {},
+      lm: { complete },
+    }));
+    const system = complete.mock.calls[0]?.[0]?.messages.find((message: { role: string }) => message.role === 'system');
+    expect(system?.content).toContain('上游提供的是文本需求');
+  });
+
+  it('从实际行政区接口取边界并返回真实几何范围（接口与模型适配单测）', async () => {
+    const complete = vi.fn().mockResolvedValue({ content: '{"kind":"administrative-boundary","adcode":440100,"scope":"children"}' });
+    const feature = {
+      type: 'Feature',
+      properties: { name: '示例区' },
+      geometry: { type: 'Polygon', coordinates: [[[113, 23], [114, 23], [114, 24], [113, 24], [113, 23]]] },
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ type: 'FeatureCollection', features: [feature] }), { status: 200 }));
+    try {
+      const result = await executeMapDataNode(node, { input: '显示某城市下一级行政区' }, { lm: { complete } });
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://geo.datav.aliyun.com/areas_v3/bound/440100_full.json',
+        expect.objectContaining({ signal: undefined }),
+      );
+      expect(result.layers[0].options?.featureCount).toBe(1);
+      expect(result.center).toEqual([113.5, 23.5]);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('行政区数据接口失败时返回明确错误，不退化为模型伪造边界', async () => {
+    const complete = vi.fn().mockResolvedValue({ content: '{"kind":"administrative-boundary","adcode":440100,"scope":"children"}' });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 503 }));
+    try {
+      await expect(executeMapDataNode(node, { input: '显示某城市下一级行政区' }, { lm: { complete } }))
+        .rejects.toThrow('获取行政区边界失败（HTTP 503）');
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 });
 

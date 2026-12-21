@@ -29,14 +29,16 @@ const relayProxyPlugin = (): Plugin => ({
   configureServer(server) {
     server.middlewares.use((req, res, next) => {
       const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
-      if (pathname !== "/__relay_models") {
+      if (pathname !== "/__relay_models" && pathname !== "/__relay_chat" && pathname !== "/__geo_boundary") {
         if (pathname !== "/__relay_chat") {
           next();
           return;
         }
       }
       const isModelsRequest = pathname === "/__relay_models";
-      if (req.method !== (isModelsRequest ? "GET" : "POST")) {
+      const isGeoBoundaryRequest = pathname === "/__geo_boundary";
+      const expectedMethod = isModelsRequest || isGeoBoundaryRequest ? "GET" : "POST";
+      if (req.method !== expectedMethod) {
         res.statusCode = 405;
         res.end("Method not allowed");
         return;
@@ -71,7 +73,7 @@ const relayProxyPlugin = (): Plugin => ({
           accept: "application/json",
           ...(isModelsRequest ? {} : { "content-type": "application/json" }),
         },
-        timeout: isModelsRequest ? 15_000 : 120_000,
+        timeout: isModelsRequest || isGeoBoundaryRequest ? 15_000 : 120_000,
       }, (upstreamResponse) => {
         res.statusCode = upstreamResponse.statusCode ?? 502;
         if (upstreamResponse.headers["content-type"]) {
@@ -85,7 +87,7 @@ const relayProxyPlugin = (): Plugin => ({
         if (!res.headersSent) res.statusCode = 502;
         res.end("Unable to reach relay");
       });
-      if (isModelsRequest) {
+      if (isModelsRequest || isGeoBoundaryRequest) {
         upstream.end();
       } else {
         req.pipe(upstream);

@@ -137,6 +137,97 @@ describe('OpenAI-compatible relay chat transport', () => {
     await expect(provider.complete(request)).rejects.toThrow(/没有收到中转站响应/);
   });
 
+  it('中转站声明只支持 Responses 时自动重试并解析 output_text', async () => {
+    const transport = vi.fn()
+      .mockResolvedValueOnce({
+        status: 404,
+        body: JSON.stringify({ error: { message: '本站只支持 Responses 接口，请设置 wire_api = "responses"' } }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: JSON.stringify({ output_text: '2' }),
+      });
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'https://relay.example/v1',
+      apiKey: 'secret',
+      model: 'gpt-6.2-sol',
+    }, transport);
+
+    await expect(provider.complete(request)).resolves.toMatchObject({ content: '2' });
+    expect(transport).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      endpoint: 'https://relay.example/v1/responses',
+      body: expect.objectContaining({
+        model: 'gpt-6.2-sol',
+        stream: true,
+        input: [{ role: 'user', content: [{ type: 'input_text', text: '1+1' }] }],
+      }),
+    }));
+  });
+
+  it('解析 Responses 流式 output_text delta', async () => {
+    const transport = vi.fn()
+      .mockResolvedValueOnce({ status: 404, body: '只支持 Responses 接口' })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: [
+          'event: response.output_text.delta',
+          'data: {"type":"response.output_text.delta","delta":"广"}',
+          'data: {"type":"response.output_text.delta","delta":"州"}',
+          'data: [DONE]',
+          '',
+        ].join('\n'),
+      });
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'https://relay.example/v1',
+      apiKey: 'secret',
+      model: 'gpt-6.2-sol',
+    }, transport);
+
+    await expect(provider.complete(request)).resolves.toMatchObject({ content: '广州' });
+  });
+
+  it('忽略 Responses 推理事件，并优先采用最终文本避免重复答案', async () => {
+    const transport = vi.fn()
+      .mockResolvedValueOnce({ status: 404, body: '只支持 Responses 接口' })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: [
+          'data: {"type":"response.reasoning_summary_text.delta","delta":"Interpreting text-node input"}',
+          'data: {"type":"response.output_text.delta","delta":"2"}',
+          'data: {"type":"response.output_text.done","text":"2"}',
+          'data: {"type":"response.completed","response":{"output_text":"2"}}',
+          'data: [DONE]',
+          '',
+        ].join('\n'),
+      });
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'https://relay.example/v1',
+      apiKey: 'secret',
+      model: 'gpt-6.2-sol',
+    }, transport);
+
+    await expect(provider.complete(request)).resolves.toMatchObject({ content: '2' });
+  });
+
+  it('从 Responses 对象中只读取最终 output_text，不拼入推理摘要', async () => {
+    const transport = vi.fn()
+      .mockResolvedValueOnce({ status: 404, body: '只支持 Responses 接口' })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: JSON.stringify({ output: [
+          { type: 'reasoning', content: [{ type: 'summary_text', text: 'Interpreting text-node input' }] },
+          { type: 'message', content: [{ type: 'output_text', text: '2' }] },
+        ] }),
+      });
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'https://relay.example/v1',
+      apiKey: 'secret',
+      model: 'gpt-6.2-sol',
+    }, transport);
+
+    await expect(provider.complete(request)).resolves.toMatchObject({ content: '2' });
+  });
+
   it('LLMService 将当前选中的中转模型路由到桌面传输', async () => {
     localStorage.setItem('tps-ai-relays', JSON.stringify([{
       id: 'relay-test',

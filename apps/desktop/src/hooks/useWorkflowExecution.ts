@@ -44,6 +44,7 @@ interface UseWorkflowExecutionReturn {
   clearStatuses: () => void;
   /** 清空执行结果（关闭执行日志面板时调用）。 */
   clearResult: () => void;
+  restoreNodeOutput: (nodeId: string, output: unknown) => void;
 }
 
 /**
@@ -94,6 +95,17 @@ export function useWorkflowExecution({
   const clearResult = useCallback(() => {
     setExecutionResult(null);
   }, []);
+
+  const restoreNodeOutput = useCallback((nodeId: string, output: unknown) => {
+    setRestoredOutputs((prev) => {
+      const next = { ...prev };
+      if (output === undefined) delete next[nodeId];
+      else next[nodeId] = output;
+      if (projectId) saveNodeOutputs(projectId, next);
+      return next;
+    });
+    setExecutionResult(null);
+  }, [projectId]);
 
   const run = useCallback(async () => {
     if (abortControllerRef.current) return; // 已在执行中
@@ -202,5 +214,6 @@ export function useWorkflowExecution({
     abort,
     clearStatuses,
     clearResult,
+    restoreNodeOutput,
   };
 }

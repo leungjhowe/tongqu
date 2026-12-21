@@ -27,7 +27,7 @@ interface UseNodeChatReturn {
   /** 更新某节点的草稿。 */
   setDraft: (nodeId: string, text: string) => void;
   /** 发送节点对话 — 调 LLM / 图片生成 + 入栈。 */
-  sendChat: (nodeId: string, text: string, payload?: AIInputPayload) => Promise<void>;
+  sendChat: (nodeId: string, text: string, payload?: AIInputPayload) => Promise<boolean>;
   /** 中断当前 AI 调用（chat 流专用，与 workflow execution 独立）。 */
   abortChat: (activeNodeId?: string | null) => void;
 }
@@ -90,7 +90,7 @@ export function useNodeChat({
   }, []);
 
   const sendChat = useCallback(
-    async (nodeId: string, text: string, payload?: AIInputPayload) => {
+    async (nodeId: string, text: string, payload?: AIInputPayload): Promise<boolean> => {
       // 1) 用户消息入栈
       msgCounter.current += 1;
       const userMsg: NodeChatMessage = {
@@ -109,10 +109,10 @@ export function useNodeChat({
         next.delete(nodeId);
         return next;
       });
-      // 2) 清空草稿
+      // 2) 保留本次提示词，便于用户继续调整
       setNodeDrafts((prev) => {
         const next = new Map(prev);
-        next.set(nodeId, '');
+        next.set(nodeId, text);
         return next;
       });
       // 3) 标记 pending
@@ -237,7 +237,7 @@ export function useNodeChat({
           next.delete(nodeId);
           return next;
         });
-        return;
+        return false;
       }
       if (controller.signal.aborted) {
         setPendingNodeIds((prev) => {
@@ -245,7 +245,7 @@ export function useNodeChat({
           next.delete(nodeId);
           return next;
         });
-        return;
+        return false;
       }
 
       // 8) AI 消息入栈
@@ -286,6 +286,7 @@ export function useNodeChat({
           ),
         }));
       }
+      return true;
     },
     [graphRef, updateGraph],
   );

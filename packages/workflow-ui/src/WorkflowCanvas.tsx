@@ -1,4 +1,4 @@
-import { useMemo, memo, useRef, type CSSProperties } from 'react';
+import { useCallback, useMemo, memo, useRef, useState, type CSSProperties } from 'react';
 import {
   ReactFlow,
   Background,
@@ -9,7 +9,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './workflow.scss';
-import type { WorkflowGraph, WorkflowNode, NodeExecutionStatus } from '@tongqu/workflow-core';
+import type { WorkflowGraph, WorkflowNode, NodeExecutionStatus, NodeDataVersion } from '@tongqu/workflow-core';
 import NodeEditor from './NodeEditor';
 import NodeAttachments from './NodeAttachments';
 import { getNodeFieldHints, getCrsWarning, type InlineHints } from './nodeFieldHints';
@@ -35,6 +35,7 @@ export interface NodeEditorData extends Record<string, unknown> {
   /** 节点类型 — 渲染层按 type 查图标/配色（不能用 title，title 是用户可改的中文标题） */
   type: WorkflowNode['type'];
   params: Record<string, unknown>;
+  versions?: NodeDataVersion[];
   active: boolean;
   /**
    * 节点执行产出（Run 后由外部传入）。
@@ -68,6 +69,7 @@ export interface NodeEditorData extends Record<string, unknown> {
   onWidthChange: (width: number) => void;
   /** 地图节点专用 — 触发跳转到全屏地图页 */
   onMaximize?: () => void;
+  onRestoreVersion?: (version: NodeDataVersion) => void;
 }
 
 export interface WorkflowCanvasProps {
@@ -89,6 +91,7 @@ export interface WorkflowCanvasProps {
   /** 删除连线 */
   onDeleteEdge?: (edgeId: string) => void;
   onUpdateNode?: (nodeId: string, patch: Partial<WorkflowNode>) => void;
+  onRestoreNodeVersion?: (nodeId: string, version: NodeDataVersion) => void;
   messages: Map<string, NodeChatMessage[]>;
   drafts: Map<string, string>;
   pendingNodeIds: Set<string>;
@@ -100,6 +103,8 @@ export interface WorkflowCanvasProps {
   /** 渲染在激活节点上方（如图片上传按钮） */
   attachmentAbove?: React.ReactNode;
   attachmentDragging?: boolean;
+  /** Controls body-portaled attachments for keep-alive workspace tabs. */
+  attachmentVisible?: boolean;
   readOnly?: boolean;
   /** 地图节点放大回调 — 跳转 /app/map */
   onMaximizeNode?: (nodeId: string) => void;
@@ -149,6 +154,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
   onConnect,
   onDeleteEdge,
   onUpdateNode,
+  onRestoreNodeVersion,
   messages,
   drafts,
   pendingNodeIds,
@@ -158,6 +164,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
   attachment,
   attachmentAbove,
   attachmentDragging,
+  attachmentVisible = true,
   readOnly = false,
   onMaximizeNode,
   nodeStatuses,
@@ -165,6 +172,12 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
   onPanStart,
   onPanEnd,
 }: WorkflowCanvasProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [portalRoot, setPortalRoot] = useState<HTMLDivElement | null>(null);
+  const setContainerRef = useCallback((element: HTMLDivElement | null) => {
+    containerRef.current = element;
+    setPortalRoot(element);
+  }, []);
   const nodes = useMemo(
     () =>
       graph.nodes.map((n) => {
@@ -178,6 +191,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
           title: n.title,
           type: n.type,
           params: n.params,
+          versions: n.versions ?? [],
           active: isActive,
           output: nodeOutputs?.[n.id],
           messages: nodeMessages,
@@ -187,6 +201,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
           chatError,
           onTitleChange: (title: string) =>
             onUpdateNode?.(n.id, { title }),
+          onRestoreVersion: (version: NodeDataVersion) => onRestoreNodeVersion?.(n.id, version),
           onContentChange: (content: string) =>
             onUpdateNode?.(n.id, {
               params: { ...n.params, content },
@@ -221,7 +236,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
           data,
         };
       }),
-    [graph.nodes, activeNodeId, messages, drafts, pendingNodeIds, nodeChatErrors, onUpdateNode, onSendChat, onDraftChange, onMaximizeNode, nodeStatuses, nodeOutputs]
+    [graph.nodes, activeNodeId, messages, drafts, pendingNodeIds, nodeChatErrors, onUpdateNode, onRestoreNodeVersion, onSendChat, onDraftChange, onMaximizeNode, nodeStatuses, nodeOutputs]
   );
 
   const edges = useMemo(
@@ -277,8 +292,6 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
     []
   );
 
-  const containerRef = useRef<HTMLDivElement>(null);
-
   const edgeTypes = useMemo(() => ({ floating: FloatingEdge }), []);
 
   const { screenToFlowPosition } = useReactFlow();
@@ -293,7 +306,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
   }
 
   return (
-    <div ref={containerRef} className="workflow-canvas">
+    <div ref={setContainerRef} className="workflow-canvas">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -329,7 +342,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas({
         <Controls aria-label="画布视图控制" />
         <MiniMap ariaLabel="工作流缩略导航，可拖动或缩放定位" pannable zoomable style={MINIMAP_STYLE} maskColor="hsl(var(--background) / 0.7)" nodeColor={MINIMAP_NODE_COLOR} nodeStrokeColor="hsl(var(--border))" />
         {activeNodeId && (attachment || attachmentAbove) && (
-          <NodeAttachments activeNodeId={activeNodeId} dragging={attachmentDragging} childrenAbove={attachmentAbove}>
+          <NodeAttachments activeNodeId={activeNodeId} portalRoot={portalRoot} portalVisible={attachmentVisible} dragging={attachmentDragging} childrenAbove={attachmentAbove}>
             {attachment}
           </NodeAttachments>
         )}
@@ -372,6 +385,8 @@ function GenericNodeWrapper(props: { data: NodeEditorData }) {
     <GenericNode
       {...props.data}
       onParamsChange={props.data.onParamsChange ?? noopParamsChange}
+      versions={props.data.versions}
+      onRestoreVersion={props.data.onRestoreVersion}
       icon={meta.icon}
       color={meta.color}
       label={meta.label}

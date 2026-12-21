@@ -24,6 +24,7 @@ export interface UseNodeCRUDOptions {
  * - focusNode 用 requestAnimationFrame 等 React 状态提交后再调 imperative API
  */
 export function useNodeCRUD({
+  graphRef,
   updateGraph,
   pushHistory,
   setActiveNodeId,
@@ -66,6 +67,7 @@ export function useNodeCRUD({
       targetHandle?: string | null;
     }) => {
       if (!c.source || !c.target || c.source === c.target) return;
+      if (graphRef.current.nodes.find((node) => node.id === c.source)?.type === 'map') return;
       const id = `edge-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       updateGraph((prev) => ({
         ...prev,
@@ -82,7 +84,7 @@ export function useNodeCRUD({
       }));
       pushHistory('add-edge', `新增连线 ${c.source} → ${c.target}`);
     },
-    [updateGraph, pushHistory],
+    [graphRef, updateGraph, pushHistory],
   );
 
   const deleteEdge = useCallback(

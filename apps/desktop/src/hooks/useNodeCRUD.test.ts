@@ -122,6 +122,17 @@ describe('useNodeCRUD', () => {
       );
     });
 
+    it('地图视图是终端展示节点，不能作为下游输出源', () => {
+      const graph = makeGraphWithNodes([
+        makeNode('map', { type: 'map' }),
+        makeNode('report', { type: 'report' }),
+      ]);
+      const { updateGraph, pushHistory, result } = setup(graph);
+      act(() => result.current.connect({ source: 'map', target: 'report' }));
+      expect(updateGraph).not.toHaveBeenCalled();
+      expect(pushHistory).not.toHaveBeenCalled();
+    });
+
     it('带 sourceHandle / targetHandle', () => {
       const { updateGraph, result } = setup();
       act(() =>

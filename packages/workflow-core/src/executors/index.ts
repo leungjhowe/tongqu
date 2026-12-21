@@ -3,7 +3,7 @@ export { executeTransformNode } from './transform';
 export { executeOutputNode } from './output';
 export { executeImageNode } from './image';
 export { executeFileNode } from './file';
-export { executeMapNode } from './map';
+export { executeMapNode, executeMapDataNode } from './map';
 // 飞线数据解析（纯函数：上游行数据 → 飞线 + 视野）
 export { extractFlowLines, coerceRows, computeFlowView } from './flowLines';
 export type { FlowLineData, LonLat } from './flowLines';

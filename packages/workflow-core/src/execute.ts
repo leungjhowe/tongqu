@@ -6,6 +6,7 @@ import {
   executeImageNode,
   executeFileNode,
   executeMapNode,
+  executeMapDataNode,
   executeConvertNode,
   executeFilterNode,
   executeAggregateNode,
@@ -98,7 +99,18 @@ async function executeNode(
     // ── 资产 / 输出 ──
     case 'image': return executeImageNode(node, inputs);
     case 'file': return executeFileNode(node, inputs);
-    case 'map': case 'map-data': return executeMapNode(node, inputs);
+    case 'map-data': {
+      const upstreamNodes = ctx.graph.edges
+        .filter((edge) => edge.target === node.id)
+        .map((edge) => ctx.graph.nodes.find((candidate) => candidate.id === edge.source))
+        .filter((candidate): candidate is WorkflowNode => Boolean(candidate));
+      return executeMapDataNode(node, inputs, {
+        ...depCtx,
+        upstreamTypes: upstreamNodes.map((upstream) => upstream.type),
+        upstreamTitles: upstreamNodes.map((upstream) => upstream.title),
+      });
+    }
+    case 'map': return executeMapNode(node, inputs);
     case 'output': return executeOutputNode(node, inputs);
     case 'report': return executeReportNode(node, inputs);
     // ── 导出 ──

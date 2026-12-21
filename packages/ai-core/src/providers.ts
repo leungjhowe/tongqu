@@ -447,6 +447,45 @@ export interface ImageGenResponse {
   raw?: unknown;
 }
 
+function extractResponsesText(data: any, rawBody: string): string | undefined {
+  if (typeof data.output_text === 'string') return data.output_text;
+  if (Array.isArray(data.output)) {
+    const text = data.output
+      .flatMap((item: any) => Array.isArray(item?.content) ? item.content : [])
+      .filter((item: any) => item?.type === 'output_text')
+      .map((item: any) => item?.text)
+      .filter((value: unknown): value is string => typeof value === 'string')
+      .join('\n');
+    if (text) return text;
+  }
+
+  // Responses streaming returns one JSON event per `data:` line. Keep the
+  // parser tolerant of comments, event names, and a final [DONE] marker.
+  const deltas: string[] = [];
+  let completedText: string | undefined;
+  for (const line of rawBody.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('data:')) continue;
+    const payload = trimmed.slice('data:'.length).trim();
+    if (!payload || payload === '[DONE]') continue;
+    try {
+      const event = JSON.parse(payload) as any;
+      if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') {
+        deltas.push(event.delta);
+      } else if (event.type === 'response.output_text.done' && typeof event.text === 'string') {
+        completedText = event.text;
+      } else if (event.type === 'response.completed' && typeof event.response?.output_text === 'string') {
+        completedText = event.response.output_text;
+      }
+    } catch {
+      // Ignore non-JSON SSE lines; the final error below remains readable.
+    }
+  }
+  // Terminal events contain the complete answer. Prefer one over appending it
+  // to deltas, which would duplicate the response; reasoning events are ignored.
+  return completedText ?? (deltas.length > 0 ? deltas.join('') : undefined);
+}
+
 export class OpenAICompatibleProvider {
   constructor(
     private config: { baseUrl: string; apiKey: string; model: string },
@@ -465,36 +504,41 @@ export class OpenAICompatibleProvider {
       ? baseUrl
       : `${baseUrl}/chat/completions`;
 
-    let status: number;
-    let responseBody: string;
-    if (this.transport) {
-      let response: RelayChatHttpResponse | undefined;
-      try {
-        response = await this.transport({
-          endpoint,
-          apiKey: this.config.apiKey,
-          body,
-          signal: req.signal,
-        });
-      } catch (error) {
-        if (req.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
-        throw new Error(`无法连接中转站：${error instanceof Error ? error.message : '网络请求失败'}`);
+    const responseEndpoint = /\/responses$/i.test(baseUrl)
+      ? baseUrl
+      : /\/chat\/completions$/i.test(baseUrl)
+        ? `${baseUrl.slice(0, -'/chat/completions'.length)}/responses`
+        : `${baseUrl}/responses`;
+
+    const send = async (requestEndpoint: string, requestBody: Record<string, unknown>): Promise<{ status: number; body: string }> => {
+      if (this.transport) {
+        let response: RelayChatHttpResponse | undefined;
+        try {
+          response = await this.transport({
+            endpoint: requestEndpoint,
+            apiKey: this.config.apiKey,
+            body: requestBody,
+            signal: req.signal,
+          });
+        } catch (error) {
+          if (req.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
+          throw new Error(`无法连接中转站：${error instanceof Error ? error.message : '网络请求失败'}`);
+        }
+        if (!response || typeof response.status !== 'number' || typeof response.body !== 'string') {
+          throw new Error('桌面端没有收到中转站响应，请重试或检查连接。');
+        }
+        return response;
       }
-      if (!response || typeof response.status !== 'number' || typeof response.body !== 'string') {
-        throw new Error('桌面端没有收到中转站响应，请重试或检查连接。');
-      }
-      status = response.status;
-      responseBody = response.body;
-    } else {
+
       let response: Response | undefined;
       try {
-        response = await fetch(endpoint, {
+        response = await fetch(requestEndpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${this.config.apiKey}`,
           },
-          body: JSON.stringify(body),
+          body: JSON.stringify(requestBody),
           signal: req.signal,
         });
       } catch (error) {
@@ -504,12 +548,34 @@ export class OpenAICompatibleProvider {
       if (!response || typeof response.ok !== 'boolean') {
         throw new Error('模型服务没有返回有效响应，请检查连接后重试。');
       }
-      status = response.status;
+      let responseBody: string;
       try {
         responseBody = await response.text();
       } catch {
         throw new Error('无法读取模型服务的响应内容。');
       }
+      return { status: response.status, body: responseBody };
+    };
+
+    const isResponsesOnlyError = (status: number, responseBody: string): boolean =>
+      status === 404 && /responses|wire_api|只支持.*接口/i.test(responseBody);
+
+    const responsesBody: Record<string, unknown> = {
+      model: body.model,
+      input: req.messages.map((message) => ({
+        role: message.role,
+        content: [{ type: 'input_text', text: message.content }],
+      })),
+      max_output_tokens: body.max_tokens,
+      stream: true,
+    };
+    if (req.temperature !== undefined) responsesBody.temperature = req.temperature;
+
+    let { status, body: responseBody } = await send(endpoint, body);
+    let usedResponses = false;
+    if (isResponsesOnlyError(status, responseBody)) {
+      ({ status, body: responseBody } = await send(responseEndpoint, responsesBody));
+      usedResponses = true;
     }
 
     if (status < 200 || status >= 300) {
@@ -521,9 +587,12 @@ export class OpenAICompatibleProvider {
     try {
       data = JSON.parse(responseBody);
     } catch {
-      throw new Error('模型服务返回的内容不是有效 JSON。');
+      if (usedResponses) data = {};
+      else throw new Error('模型服务返回的内容不是有效 JSON。');
     }
-    const responseContent = data.choices?.[0]?.message?.content;
+    const responseContent = usedResponses
+      ? extractResponsesText(data, responseBody)
+      : data.choices?.[0]?.message?.content;
     if (typeof responseContent !== 'string') {
       const serverMessage = data.error?.message ?? data.message;
       throw new Error(typeof serverMessage === 'string' ? serverMessage : '模型服务没有返回有效的文本内容。');

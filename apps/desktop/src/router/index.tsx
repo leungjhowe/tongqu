@@ -9,7 +9,6 @@ const TemplatesPage = lazy(() => import("@/pages/TemplatesPage"));
 const MapPage = lazy(() => import("@/pages/MapPage"));
 const DashboardHome = lazy(() => import("@/components/shell/DashboardHome"));
 const WorkspacePage = lazy(() => import("@/components/shell/WorkspacePage"));
-const WorkspaceHost = lazy(() => import("@/components/shell/WorkspaceHost"));
 const LiteGraphPage = lazy(() => import("@/pages/LiteGraphPage"));
 
 /** 路由守卫：未登录跳 /login */
@@ -34,7 +33,7 @@ export function AppRouter() {
           <Route index element={<Navigate to="home" replace />} />
           <Route path="home" element={<DashboardHome />} />
           <Route path="workspace" element={<WorkspacePage />} />
-          <Route path="workspace/:id" element={<WorkspaceHost />} />
+          <Route path="workspace/:id" element={null} />
           {/* litegraph 隔离原型：与现有 React Flow 画布并存，验证 pan 手感与节点可画性 */}
           <Route path="lite/:id" element={<LiteGraphPage />} />
           <Route path="map" element={<MapPage />} />
